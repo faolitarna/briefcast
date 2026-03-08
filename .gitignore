@@ -352,6 +352,9 @@ dist/
 # Project output
 output/
 
+# Dev cache (intermediate pipeline artifacts)
+tmp/
+
 # Cake - Uncomment if you are using it
 #tools/**
 #!tools/packages.config

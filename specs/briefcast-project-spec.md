@@ -24,7 +24,7 @@ Long-form podcasts (45+ min) are time-inefficient to consume in full. Briefcast 
 YouTube URL + output language
   → yt-dlp (audio download)
   → ElevenLabs Scribe v2 (transcription)
-  → Anthropic LLM (highlight extraction + chapter structuring)
+  → Anthropic LLM (evidence-first highlight extraction + chapter structuring)
   → Translation node (skipped if input language = output language)
   → ElevenLabs TTS (voice synthesis per chapter)
   → ffmpeg (audio assembly)
@@ -36,7 +36,7 @@ YouTube URL + output language
 |-----------|---------------|------------|
 | Downloader | Fetch audio from YouTube URL | yt-dlp |
 | Transcriber | Convert audio to transcript | ElevenLabs Scribe v2 |
-| Highlight Extractor | Select actionable insights, structure as titled chapters | Anthropic LLM |
+| Highlight Extractor | Extract supporting quotes, then synthesise actionable insights as titled chapters | Anthropic LLM |
 | Translator | Translate chapter text to target language if needed | Anthropic LLM |
 | TTS Synthesiser | Convert chapter text to spoken audio | ElevenLabs TTS |
 | Audio Assembler | Concatenate chapter audio into single .m4a file | ffmpeg |
@@ -46,26 +46,66 @@ YouTube URL + output language
 - **Input:** YouTube URL (string) + target output language (EN / PL / DE)
 - **Output:** Single .m4a audio file, max 10 minutes, structured as titled mini-chapters
 
+## Output Contract
+- Maximum 5 chapters, maximum 10 minutes total audio
+- Chapter titles are spoken aloud as an intro line before each chapter's content
+- 1.5 seconds of silence inserted between chapters
+- Audio format (iPhone-native playback):
+  - Container: `.m4a` (MPEG-4 audio)
+  - Codec: AAC-LC
+  - Bitrate: 128 kbps
+  - Sample rate: 44.1 kHz
+  - Loudness: normalized to -16 LUFS via ffmpeg `loudnorm` filter
+
 ## Constraints & Assumptions
 - Local setup only — no deployment
 - ElevenLabs free tier character quota applies to both Scribe v2 and TTS
 - Anthropic API costs minimised — smaller models preferred where quality allows
 - Input podcasts assumed to be publicly accessible via yt-dlp
 - Input audio quality assumed sufficient for Scribe v2 transcription
-- Retry strategy: exponential backoff, max 4 attempts, up to 2 minutes total wait per API step
-- On persistent failure: pipeline halts and surfaces error — no silent skips
+- Combined chapter scripts from the extractor must not exceed 1,500 words total (enforced in prompt and validated programmatically)
+- TTS requests must be sent per-chapter, with each request under 2,500 characters, to stay within ElevenLabs per-request limits
+- All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) are cached to `./tmp/` — reused on re-run to avoid redundant API calls during development. `./tmp/` is gitignored
+- Retry and halt behaviour defined in Failure Taxonomy below
 
 ## Extraction Criteria
-An insight qualifies as actionable if a listener could do something concretely different after hearing it.
+An insight qualifies as actionable if a listener could do something concretely different after hearing it. Chapter titles should be short and descriptive enough to aid recall without listening to the audio. If zero actionable insights are found, the extractor must return `no_highlights` with a reason string instead of fabricating content.
 
-> Example: *"Go meditate for 5 minutes"* qualifies. *"Mindfulness is important"* does not.
+### Calibration Examples
 
-The LLM highlight extractor must apply this criterion and produce between 1 and 5 titled chapters. Chapter titles should be short and descriptive enough to aid recall without listening to the audio.
+**Actionable (include):**
+- "Use the 5-minute rule to beat procrastination by committing to just 5 minutes of a task."
+- "Block 90-minute deep work sessions in your calendar and treat them as non-negotiable meetings with yourself."
+- "Before every meal, drink a full glass of water — it reduces overeating and improves digestion within days."
+
+**Not actionable (exclude):**
+- "Procrastination is a major barrier to productivity."
+- "Successful people tend to have strong morning routines."
+- "Gut health plays an important role in overall well-being."
+
+### Evidence-First Extraction
+The LLM must ground all highlights in actual transcript content. The extraction prompt must first identify supporting quotes from the transcript, then synthesise chapters from those quotes only. The extractor must not introduce advice or claims that the speaker did not make.
+
+## Failure Taxonomy
+
+| Error | Retryable | Example |
+|-------|-----------|---------|
+| `InvalidURL` | No | Malformed or non-YouTube URL |
+| `DownloadFailed` | Yes | yt-dlp network timeout |
+| `QuotaExceeded` | No | ElevenLabs free tier exhausted |
+| `TranscriptionFailed` | Yes | ElevenLabs Scribe transient error |
+| `LLMFailed` | Yes | Anthropic API 500 / rate limit |
+| `TTSFailed` | Yes | ElevenLabs TTS transient error |
+| `AssembleFailed` | No | ffmpeg encoding error (likely a code bug) |
+
+- **Retryable errors** follow the exponential backoff strategy (max 4 attempts, max 2 minutes total wait).
+- **Non-retryable errors** halt the pipeline immediately with a clear error message — no retries, no silent skips.
+- `QuotaExceeded` should be detected proactively where possible (check remaining quota before making a call).
 
 ## Boundaries
 ✅ Always: Process one URL at a time. Check API quotas before making calls. Run tests before committing.  
 ⚠️ Ask first: Switching to a paid API tier. Adding input sources beyond YouTube. Adding new output languages.  
-🚫 Never: Store or cache user data. Commit API keys or .env files.
+🚫 Never: Store or transmit sensitive user data. Commit API keys or .env files.
 
 ## Open Questions
 - Which Anthropic model will be used for extraction and translation? (To be confirmed against free tier / cost constraints)
@@ -73,12 +113,18 @@ The LLM highlight extractor must apply this criterion and produce between 1 and 
 
 ## Success Criteria
 - [ ] A 45-minute English podcast produces a highlight clip in under 10 minutes of processing time
-- [ ] Output clip is 10 minutes or under
-- [ ] Output contains between 1 and 5 titled mini-chapters
+- [ ] Output contains 1–5 titled mini-chapters totalling ≤ 10 minutes
 - [ ] All highlights are actionable by the extraction criterion above — no generic summaries
 - [ ] Translation node is skipped when input and output language match
 - [ ] Output audio is correctly synthesised in Polish when Polish is selected
 - [ ] Output audio is correctly synthesised in German when German is selected
-- [ ] Failed API calls are retried with exponential backoff before the pipeline halts
-- [ ] Output file plays natively on iPhone (.m4a format)
+- [ ] Retryable errors use exponential backoff; non-retryable errors halt immediately
+- [ ] Extractor grounds highlights in transcript quotes (evidence-first prompting)
+- [ ] Extractor returns `no_highlights` when zero actionable insights are found
+- [ ] Combined chapter scripts do not exceed 1,500 words
+- [ ] Each TTS request stays under 2,500 characters
+- [ ] Intermediate outputs are cached to `./tmp/` and reused on re-run
+- [ ] Chapter titles are spoken aloud before each chapter's content
+- [ ] 1.5 seconds of silence between chapters
+- [ ] Output .m4a meets format spec (AAC-LC, 128 kbps, -16 LUFS) and plays on iPhone
 - [ ] Pipeline runs fully locally with no manual steps between URL input and audio output
