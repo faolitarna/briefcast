@@ -343,6 +343,15 @@ paket-files/
 **/__pycache__/
 *.pyc
 
+# Python / uv
+.venv/
+*.egg-info/
+dist/
+.python-version
+
+# Project output
+output/
+
 # Cake - Uncomment if you are using it
 #tools/**
 #!tools/packages.config
