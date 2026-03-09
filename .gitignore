@@ -29,5 +29,11 @@ output/
 # Dev cache (intermediate pipeline artifacts)
 tmp/
 
+# Claude Code skills (remotely sourced — see README for install instructions)
+# check-spec is a custom skill and is committed; all others are remote-sourced
+.claude/skills/*
+!.claude/skills/check-spec
+.agents/
+
 # uv
 uv.lock

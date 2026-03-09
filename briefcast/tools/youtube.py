@@ -1,4 +1,5 @@
 import os
+from glob import glob
 
 import yt_dlp
 
@@ -11,7 +12,7 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
     os.makedirs(output_dir, exist_ok=True)
 
     ydl_opts = {
-        "format": "bestaudio/best",
+        "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio",
         "outtmpl": f"{output_dir}/%(title)s.%(ext)s",
         "quiet": True,
         "remote_components": {"ejs:github"},  # required for YouTube n-challenge solving
@@ -22,17 +23,28 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
         ydl_opts["download_ranges"] = lambda _, __: [{"start_time": 0, "end_time": 30}]
         ydl_opts["force_keyframes_at_cuts"] = True
 
-    # Resolve filename via metadata fetch (download=False) to check cache before downloading.
+    # Resolve title via metadata fetch to check cache before downloading.
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type] — _Params is @type_check_only, can't be imported at runtime
         info = ydl.extract_info(url, download=False)
         if info is None:
             raise ValueError(f"Could not retrieve video info for: {url}")
-        filename = ydl.prepare_filename(info)
+        title = info.get("title") or ""
 
-    if os.path.exists(filename):
-        return filename
+    # Cache check: glob for any extension since format varies (webm, m4a, mp4, etc.)
+    matches = glob(os.path.join(output_dir, f"{glob_escape(title)}.*"))
+    if matches:
+        return matches[0]
 
+    # Download; after download the info dict has the correct ext for prepare_filename.
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]
-        ydl.extract_info(url, download=True)
+        info = ydl.extract_info(url, download=True)
+        if info is None:
+            raise ValueError(f"Download failed for: {url}")
+        return ydl.prepare_filename(info)
 
-    return filename
+
+def glob_escape(s: str) -> str:
+    """Escape glob special characters in a string."""
+    for ch in "[]*?":
+        s = s.replace(ch, f"[{ch}]")
+    return s

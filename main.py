@@ -1,5 +1,10 @@
 import sys
 
+from dotenv import load_dotenv
+
+load_dotenv()  # load .env before any SDK imports read env vars
+
+from briefcast.tools.elevenlabs import transcribe
 from briefcast.tools.youtube import download_audio
 
 # DEV ONLY — remove before v1
@@ -17,3 +22,8 @@ if __name__ == "__main__":
     print(f"Downloading: {url}")
     path = download_audio(url, dev_trim=DEV_TRIM)
     print(f"Saved to: {path}")
+
+    print("Transcribing...")
+    transcript = transcribe(path)
+    word_count = sum(1 for w in transcript.get("words", []) if w.get("type") == "word")
+    print(f"Done — language: {transcript.get('language_code')}, words: {word_count}")
