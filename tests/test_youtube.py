@@ -90,13 +90,14 @@ def test_find_cached_ignores_partial_stem_match(tmp_path):
 # youtube module), not at the point it is *defined* (in yt_dlp).
 #
 # The patch target "briefcast.tools.youtube.yt_dlp.YoutubeDL" intercepts
-# every `with yt_dlp.YoutubeDL(opts) as ydl:` call in the module under test.
+# the `with yt_dlp.YoutubeDL(opts) as ydl:` call in the module under test.
 #
-# The function calls YoutubeDL twice:
-#   1st call — metadata fetch (download=False)
-#   2nd call — actual download (download=True)
+# Inside that single with-block, extract_info is called twice:
+#   1st — metadata fetch (download=False)
+#   2nd — actual download (download=True)
 #
-# We use side_effect=[ctx1, ctx2] to return a different mock for each call.
+# We use extract_info.side_effect=[result1, result2] to return different
+# values for each call on the same mock instance.
 # ---------------------------------------------------------------------------
 
 PATCH_TARGET = "briefcast.tools.youtube.yt_dlp.YoutubeDL"
@@ -106,34 +107,31 @@ FAKE_URL = "https://www.youtube.com/watch?v=fake"
 def test_returns_cached_file_without_downloading(tmp_path, make_ydl_context):
     """If a file with the video title already exists, return it immediately.
 
-    The second YoutubeDL context (the downloader) must never be opened,
-    because we should not hit the network when a cache hit exists.
+    extract_info is only called once (metadata) — the cache hit causes an
+    early return before the download call.
     """
-    # Arrange: metadata fetch returns a known title.
-    meta_ctx = make_ydl_context(title="My Video")
-
-    # Place a fake cached file that matches the title.
+    ctx = make_ydl_context(title="My Video")
     cached_file = tmp_path / "My Video.webm"
     cached_file.touch()
 
-    with patch(PATCH_TARGET, side_effect=[meta_ctx]) as mock_ydl_cls:
+    with patch(PATCH_TARGET, return_value=ctx):
         result = download_audio(FAKE_URL, output_dir=str(tmp_path))
 
     assert result == str(cached_file)
-    # YoutubeDL was instantiated exactly once (metadata only).
-    assert mock_ydl_cls.call_count == 1
+    # extract_info called once (metadata only), not twice.
+    ctx.extract_info.assert_called_once()
 
 
 def test_downloads_when_cache_miss(tmp_path, make_ydl_context):
     """When no cached file exists, perform the download and return the path
     reported by prepare_filename.
     """
-    # Arrange: two separate contexts for the two with-blocks.
     expected_path = str(tmp_path / "My Video.webm")
-    meta_ctx = make_ydl_context(title="My Video")
-    download_ctx = make_ydl_context(title="My Video", filename=expected_path)
+    ctx = make_ydl_context(title="My Video", filename=expected_path)
+    # Two calls to extract_info: metadata, then download.
+    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
-    with patch(PATCH_TARGET, side_effect=[meta_ctx, download_ctx]):
+    with patch(PATCH_TARGET, return_value=ctx):
         result = download_audio(FAKE_URL, output_dir=str(tmp_path))
 
     assert result == expected_path
@@ -144,11 +142,10 @@ def test_raises_value_error_when_metadata_returns_none(tmp_path, make_ydl_contex
 
     This guards against yt_dlp returning None for invalid or private videos.
     """
-    meta_ctx = make_ydl_context()
-    # Override the default return value to simulate failure.
-    meta_ctx.extract_info.return_value = None
+    ctx = make_ydl_context()
+    ctx.extract_info.return_value = None
 
-    with patch(PATCH_TARGET, side_effect=[meta_ctx]):
+    with patch(PATCH_TARGET, return_value=ctx):
         with pytest.raises(ValueError, match="Could not retrieve video info"):
             download_audio(FAKE_URL, output_dir=str(tmp_path))
 
@@ -159,11 +156,11 @@ def test_raises_value_error_when_download_returns_none(tmp_path, make_ydl_contex
     A cache miss triggers the download path — we still need to guard
     against a None result at that stage.
     """
-    meta_ctx = make_ydl_context(title="My Video")  # cache miss — no file created
-    download_ctx = make_ydl_context(title="My Video")
-    download_ctx.extract_info.return_value = None  # download step fails
+    ctx = make_ydl_context(title="My Video")
+    # First call succeeds (metadata), second returns None (download fails).
+    ctx.extract_info.side_effect = [{"title": "My Video"}, None]
 
-    with patch(PATCH_TARGET, side_effect=[meta_ctx, download_ctx]):
+    with patch(PATCH_TARGET, return_value=ctx):
         with pytest.raises(ValueError, match="Download failed"):
             download_audio(FAKE_URL, output_dir=str(tmp_path))
 
@@ -177,10 +174,10 @@ def test_creates_output_dir_if_missing(tmp_path, make_ydl_context):
     assert not os.path.exists(new_dir)
 
     expected_path = os.path.join(new_dir, "My Video.webm")
-    meta_ctx = make_ydl_context(title="My Video")
-    download_ctx = make_ydl_context(title="My Video", filename=expected_path)
+    ctx = make_ydl_context(title="My Video", filename=expected_path)
+    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
-    with patch(PATCH_TARGET, side_effect=[meta_ctx, download_ctx]):
+    with patch(PATCH_TARGET, return_value=ctx):
         download_audio(FAKE_URL, output_dir=new_dir)
 
     assert os.path.isdir(new_dir)
@@ -195,22 +192,18 @@ def test_dev_trim_adds_range_and_keyframe_options(tmp_path, make_ydl_context):
     are asking it to do the right thing via the options we pass.
     """
     expected_path = str(tmp_path / "My Video.webm")
-    meta_ctx = make_ydl_context(title="My Video")
-    download_ctx = make_ydl_context(title="My Video", filename=expected_path)
+    ctx = make_ydl_context(title="My Video", filename=expected_path)
+    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
     captured_opts: list[dict] = []
 
-    # Wrap the side_effect so we can intercept the constructor arguments.
-    original_side_effect = [meta_ctx, download_ctx]
-
     def capturing_constructor(opts):
         captured_opts.append(opts)
-        return original_side_effect.pop(0)
+        return ctx
 
     with patch(PATCH_TARGET, side_effect=capturing_constructor):
         download_audio(FAKE_URL, output_dir=str(tmp_path), dev_trim=True)
 
-    # Both calls receive the same opts dict; check the first one (metadata fetch).
     opts = captured_opts[0]
     assert "download_ranges" in opts, "dev_trim must set download_ranges"
     assert callable(opts["download_ranges"]), "download_ranges must be a callable"
@@ -223,17 +216,17 @@ def test_dev_trim_not_set_by_default(tmp_path, make_ydl_context):
     This ensures dev-only behaviour doesn't accidentally leak into production.
     """
     expected_path = str(tmp_path / "My Video.webm")
-    meta_ctx = make_ydl_context(title="My Video")
-    download_ctx = make_ydl_context(title="My Video", filename=expected_path)
+    ctx = make_ydl_context(title="My Video", filename=expected_path)
+    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
     captured_opts: list[dict] = []
 
     def capturing_constructor(opts):
         captured_opts.append(opts)
-        return [meta_ctx, download_ctx].pop(0)
+        return ctx
 
     with patch(PATCH_TARGET, side_effect=capturing_constructor):
-        download_audio(FAKE_URL, output_dir=str(tmp_path))  # dev_trim defaults to False
+        download_audio(FAKE_URL, output_dir=str(tmp_path))
 
     opts = captured_opts[0]
     assert "download_ranges" not in opts
