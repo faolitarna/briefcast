@@ -1,0 +1,44 @@
+"""Shared test fixtures for the Briefcast test suite.
+
+Fixtures defined here are automatically available in every test file —
+pytest discovers this file by convention (no imports needed).
+"""
+
+import pytest
+from unittest.mock import MagicMock
+
+
+@pytest.fixture
+def make_ydl_context():
+    """Factory fixture that builds a fake yt_dlp.YoutubeDL context manager.
+
+    Why a factory instead of a plain fixture?
+    Each test may need different titles or filenames, so the fixture
+    returns a callable rather than a pre-built object.  This keeps
+    tests readable — you see exactly what data a test depends on.
+
+    Usage inside a test:
+        def test_something(make_ydl_context):
+            ctx = make_ydl_context(title="My Podcast", filename="tmp/My Podcast.webm")
+
+    How the mock works:
+        yt_dlp.YoutubeDL is used as a context manager:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.extract_info(...)
+
+        MagicMock automatically supports __enter__ / __exit__, so we only
+        need to wire __enter__ to return the mock itself (the "ydl" variable
+        inside the with-block).
+    """
+
+    def _factory(title: str = "My Video", filename: str = "tmp/My Video.webm") -> MagicMock:
+        ctx = MagicMock()
+        # Make the context manager return itself as the bound variable.
+        ctx.__enter__.return_value = ctx
+        # __exit__ returning False means "don't suppress exceptions" — correct default.
+        ctx.__exit__.return_value = False
+        ctx.extract_info.return_value = {"title": title}
+        ctx.prepare_filename.return_value = filename
+        return ctx
+
+    return _factory

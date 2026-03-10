@@ -1,5 +1,4 @@
 import os
-from glob import glob
 
 import yt_dlp
 
@@ -12,7 +11,7 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
     os.makedirs(output_dir, exist_ok=True)
 
     ydl_opts = {
-        "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio",
+        "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": f"{output_dir}/%(title)s.%(ext)s",
         "quiet": True,
         "remote_components": {"ejs:github"},  # required for YouTube n-challenge solving
@@ -30,10 +29,10 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
             raise ValueError(f"Could not retrieve video info for: {url}")
         title = info.get("title") or ""
 
-    # Cache check: glob for any extension since format varies (webm, m4a, mp4, etc.)
-    matches = glob(os.path.join(output_dir, f"{glob_escape(title)}.*"))
-    if matches:
-        return matches[0]
+    # Cache check: scan directory for a file whose stem matches the title.
+    cached = _find_cached(output_dir, title)
+    if cached:
+        return cached
 
     # Download; after download the info dict has the correct ext for prepare_filename.
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]
@@ -43,8 +42,9 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
         return ydl.prepare_filename(info)
 
 
-def glob_escape(s: str) -> str:
-    """Escape glob special characters in a string."""
-    for ch in "[]*?":
-        s = s.replace(ch, f"[{ch}]")
-    return s
+def _find_cached(output_dir: str, title: str) -> str | None:
+    """Return path to cached file matching title (any extension), or None."""
+    for name in os.listdir(output_dir):
+        if os.path.splitext(name)[0] == title:
+            return os.path.join(output_dir, name)
+    return None
