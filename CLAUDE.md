@@ -4,7 +4,7 @@ Audio highlight reel generator from YouTube podcasts. See @specs/briefcast-proje
 
 ## Tech stack
 
-Python 3.12+, LangGraph (orchestrator), ElevenLabs (transcription + TTS), Anthropic API (LLM), yt-dlp, ffmpeg
+Python 3.12+, ElevenLabs (transcription + TTS), LiteLLM (LLM, provider-swappable), yt-dlp, ffmpeg
 
 ## Development
 

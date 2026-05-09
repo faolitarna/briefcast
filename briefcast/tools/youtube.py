@@ -14,7 +14,6 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
         "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": f"{output_dir}/%(title)s.%(ext)s",
         "quiet": True,
-        "remote_components": {"ejs:github"},  # required for YouTube n-challenge solving
     }
 
     # TODO: DEV ONLY — remove before v1

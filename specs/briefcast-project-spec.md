@@ -9,7 +9,7 @@ Long-form podcasts (45+ min) are time-inefficient to consume in full. Briefcast 
 - Structure highlights as titled mini-chapters (max 5) to aid retention
 - Support input in English, Polish, and German
 - Support output in English, Polish, and German independently of input language
-- Stay within ElevenLabs and Anthropic free tier limits where possible
+- Stay within ElevenLabs free tier limits; minimise LLM API costs
 
 ## Non-Goals
 - No web UI
@@ -24,7 +24,7 @@ Long-form podcasts (45+ min) are time-inefficient to consume in full. Briefcast 
 YouTube URL + output language
   → yt-dlp (audio download)
   → ElevenLabs Scribe v2 (transcription)
-  → Anthropic LLM (evidence-first highlight extraction + chapter structuring)
+  → LLM via LiteLLM (evidence-first highlight extraction + chapter structuring)
   → Translation node (skipped if input language = output language)
   → ElevenLabs TTS (voice synthesis per chapter)
   → ffmpeg (audio assembly)
@@ -36,11 +36,11 @@ YouTube URL + output language
 |-----------|---------------|------------|
 | Downloader | Fetch audio from YouTube URL | yt-dlp |
 | Transcriber | Convert audio to transcript | ElevenLabs Scribe v2 |
-| Highlight Extractor | Extract supporting quotes, then synthesise actionable insights as titled chapters | Anthropic LLM |
-| Translator | Translate chapter text to target language if needed | Anthropic LLM |
+| Highlight Extractor | Extract supporting quotes, then synthesise actionable insights as titled chapters | LLM via LiteLLM |
+| Translator | Translate chapter text to target language if needed | LLM via LiteLLM |
 | TTS Synthesiser | Convert chapter text to spoken audio | ElevenLabs TTS |
 | Audio Assembler | Concatenate chapter audio into single .m4a file | ffmpeg |
-| Orchestrator | Manage pipeline state and step transitions | LangGraph |
+| Orchestrator | Manage pipeline state and step transitions | Plain Python |
 
 ## Key Interfaces
 - **Input:** YouTube URL (string) + target output language (EN / PL / DE)
@@ -60,7 +60,7 @@ YouTube URL + output language
 ## Constraints & Assumptions
 - Local setup only — no deployment
 - ElevenLabs free tier character quota applies to both Scribe v2 and TTS
-- Anthropic API costs minimised — smaller models preferred where quality allows
+- LLM API costs minimised — smaller models preferred where quality allows. Provider and model configurable via LLM_MODEL env var (LiteLLM format, e.g. openai/gpt-5.4-mini). Default: openai/gpt-5.4-mini with high reasoning effort
 - Input podcasts assumed to be publicly accessible via yt-dlp
 - Input audio quality assumed sufficient for Scribe v2 transcription
 - Combined chapter scripts from the extractor must not exceed 1,500 words total (enforced in prompt and validated programmatically)
@@ -94,7 +94,7 @@ The LLM must ground all highlights in actual transcript content. The extraction 
 | `DownloadFailed` | Yes | yt-dlp network timeout |
 | `QuotaExceeded` | No | ElevenLabs free tier exhausted |
 | `TranscriptionFailed` | Yes | ElevenLabs Scribe transient error |
-| `LLMFailed` | Yes | Anthropic API 500 / rate limit |
+| `LLMFailed` | Yes | LLM API 500 / rate limit |
 | `TTSFailed` | Yes | ElevenLabs TTS transient error |
 | `AssembleFailed` | No | ffmpeg encoding error (likely a code bug) |
 
@@ -102,13 +102,49 @@ The LLM must ground all highlights in actual transcript content. The extraction 
 - **Non-retryable errors** halt the pipeline immediately with a clear error message — no retries, no silent skips.
 - `QuotaExceeded` should be detected proactively where possible (check remaining quota before making a call).
 
+## Phases
+
+### Phase 1: Foundation [DONE]
+Project setup, spec, YouTube audio download, ElevenLabs Scribe v2 transcription.
+- **Demo:** URL → downloaded audio → transcript JSON
+
+### Phase 2: Highlight Extraction
+LiteLLM integration, evidence-first extraction prompt, actionable insight filtering.
+- Build `briefcast/tools/llm.py` — LiteLLM wrapper
+- Build extraction logic with validation (word count ≤1,500, chapters ≤5, `no_highlights` case)
+- **Demo:** URL → printed chapters with supporting quotes
+- **Risk:** Prompt quality determines project value — validate before building audio
+
+### Phase 3: Audio Pipeline
+TTS synthesis, ffmpeg assembly, end-to-end orchestration (EN only).
+- Mini-spec for orchestration design (state shape, caching, wiring)
+- Build `briefcast/tools/tts.py` — per-chapter ElevenLabs TTS (<2,500 chars each)
+- Build `briefcast/tools/ffmpeg.py` — silence gaps, loudnorm, AAC-LC encoding
+- Wire pipeline in `main.py`: download → transcribe → extract → TTS → assemble
+- **Demo:** URL → playable .m4a highlight reel (EN only)
+
+### Phase 4: Translation
+Conditional translation node, multi-language TTS voice selection.
+- LLM-based translation (skip when input lang = output lang)
+- Select and test ElevenLabs voices for PL and DE
+- **Demo:** URL → .m4a in PL or DE from English source
+
+### Phase 5: Hardening
+Retry strategy, error taxonomy, quota checks, caching audit, cleanup.
+- Exponential backoff (max 4 attempts, max 2 min total wait) for retryable errors
+- Non-retryable errors halt immediately with clear message
+- Proactive quota checks before ElevenLabs calls
+- Caching audit — all intermediate outputs to `./tmp/`
+- README + code cleanup
+- **Demo:** Pipeline handles transient failures gracefully
+
 ## Boundaries
 ✅ Always: Process one URL at a time. Check API quotas before making calls. Run tests before committing.  
 ⚠️ Ask first: Switching to a paid API tier. Adding input sources beyond YouTube. Adding new output languages.  
 🚫 Never: Store or transmit sensitive user data. Commit API keys or .env files.
 
 ## Open Questions
-- Which Anthropic model will be used for extraction and translation? (To be confirmed against free tier / cost constraints)
+- ~~Which LLM model will be used for extraction and translation?~~ Resolved: configurable via LLM_MODEL env var, default openai/gpt-5.4-mini with high reasoning
 - Which ElevenLabs voices will be used for each output language (EN / PL / DE)? To be selected and tested before building the TTS node.
 
 ## Success Criteria
