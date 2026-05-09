@@ -115,6 +115,11 @@ LiteLLM integration, evidence-first extraction prompt, actionable insight filter
 - **Demo:** URL → printed chapters with supporting quotes
 - **Risk:** Prompt quality determines project value — validate before building audio
 
+**Substeps** (see `specs/steps/`):
+- [2a: LLM Infrastructure](steps/step-2a.md) — `call_llm()` wrapper with retry; `LLMFailed` + `NoHighlightsFound` errors
+- [2b: Highlight Extractor](steps/step-2b.md) — `Chapter` dataclass; two-call extraction; validation; caching
+- [2c: Demo Wiring](steps/step-2c.md) — extend `main.py`; print chapters to stdout
+
 ### Phase 3: Audio Pipeline
 TTS synthesis, ffmpeg assembly, end-to-end orchestration (EN only).
 - Mini-spec for orchestration design (state shape, caching, wiring)
