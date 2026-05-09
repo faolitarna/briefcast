@@ -33,7 +33,9 @@ tmp/
 # check-spec is a custom skill and is committed; all others are remote-sourced
 .claude/skills/*
 !.claude/skills/check-spec
-.agents/
+
+# Shared dev-agents repo (symlink to ~/Projects/dev-agents — not project-owned)
+.dev-agents
 
 # uv
 uv.lock

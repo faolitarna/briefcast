@@ -2,20 +2,17 @@
 
 Skills are reusable procedural knowledge loaded on-demand when task matches.
 
-Shared in `.agents/skills/`, project-specific in `.agents-local/skills/`.
+Shared in `.dev-agents/skills/`, project-specific in `.agents/skills/`.
 
 ## Available skills
 
 Shared:
-- `prompt-review` (`.agents/skills/prompt-review/SKILL.md`) — when authoring or reviewing LLM prompt files
-- `specs-management` (`.agents/skills/specs-management/SKILL.md`) — generic spec management; project must configure `SPECS_DIR`
+- `prompt-review` (`.dev-agents/skills/prompt-review/SKILL.md`) — when authoring or reviewing LLM prompt files
+- `specs-management` (`.dev-agents/skills/specs-management/SKILL.md`) — generic spec management
 
 Project-specific:
-<!-- PROJECT: list any project-specific skills here.
-     Example:
-     - `specs-management` override (`.agents-local/skills/specs-management/SKILL.md`) — uses SPECS_DIR=specs/
--->
+- `specs-management` config (`.agents/skills/specs-management/config.md`) — sets `SPECS_DIR=specs/`
 
 ## Lookup precedence
 
-LLM checks `.agents-local/skills/<name>/` before `.agents/skills/<name>/`. Local override wins.
+LLM checks `.agents/skills/<name>/` before `.dev-agents/skills/<name>/`. Local override wins.

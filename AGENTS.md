@@ -1,26 +1,28 @@
-# Project Agents
+# Briefcast Project Agents
 
-<!-- PROJECT: replace this header with your project name -->
-
-Project-specific rules. Shared agents in `.agents/agents/`. Project overrides in `.agents-local/agents/`.
+Project-specific rules. Shared agents in `.dev-agents/agents/`. Project agents in `.agents/agents/`.
 
 ## Project rules
 
-<!-- PROJECT: define project-specific architecture rules here.
-     Examples (uncomment + customize as needed):
+### Tier split
+- Tier 0 — deterministic code (parsing, validation, data models)
+- Tier 1 — deterministic + tool calls (external I/O: yt-dlp, ElevenLabs, ffmpeg)
+- Tier 2 — LLM reasoning (highlight extraction, translation via LiteLLM)
 
-     ## Tier split
-     - Tier 0 = deterministic code (parsing, validation, CRUD)
-     - Tier 1 = deterministic + tool calls (external I/O)
-     - Tier 2 = LLM reasoning
+### Layer boundaries
+- `main.py` — CLI entry point only
+- `briefcast/pipeline.py` — orchestration (state machine, step transitions)
+- `briefcast/tools/` — all external I/O (one file per service)
+- `briefcast/models.py` — dataclasses / structured data
+- No LLM calls outside `briefcast/tools/llm.py`
+- No ElevenLabs calls outside `briefcast/tools/elevenlabs.py`
+- No ffmpeg calls outside `briefcast/tools/ffmpeg.py`
 
-     ## Layer boundaries
-     - CLI = entry point
-     - workflows = orchestration
-     - tools = I/O + deterministic logic
-     - models = structured data
-     - agents = LLM prompt + output contract
--->
+### Caching
+All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) cache to `./tmp/`. Reuse on re-run. Never skip cache in production paths.
+
+### Error handling
+Follow the Failure Taxonomy in `specs/briefcast-project-spec.md`. Retryable errors use exponential backoff (max 4 attempts). Non-retryable errors halt immediately — no silent skips.
 
 ## Workflow
 
@@ -28,7 +30,7 @@ Default: `specs-facilitator -> specs-developer -> feature-developer -> feature-t
 
 ## Agent inventory
 
-Shared (in `.agents/agents/`):
+Shared (in `.dev-agents/agents/`):
 - specs-facilitator — clarify spec drafts
 - specs-developer — write bounded implementation specs
 - feature-developer — implement one bounded spec step
@@ -36,9 +38,9 @@ Shared (in `.agents/agents/`):
 - code-reviewer — review changed scope before commit
 - documentation-developer — add minimal code documentation
 
-Project-specific (in `.agents-local/agents/`):
-<!-- PROJECT: list any project-specific agents here -->
+Project-specific (in `.agents/agents/`):
+<!-- none yet -->
 
 ## Lookup precedence
 
-LLM checks `.agents-local/agents/<name>/` before `.agents/agents/<name>/`. Local override wins.
+LLM checks `.agents/agents/<name>/` before `.dev-agents/agents/<name>/`. Local override wins.
