@@ -1,7 +1,7 @@
 # Step: 2c — Demo Wiring
 
 ## Status
-ready
+done
 
 ## Goal
 `python main.py <url>` prints chapters + supporting quotes to stdout via extended pipeline.
@@ -62,11 +62,11 @@ Blank line between chapters.
 - `transcript_data` missing `"text"` key: raises `KeyError` — surfaces as unhandled (spec gap to revisit if it occurs)
 
 ## Acceptance criteria
-- [ ] `python main.py <url>` prints 1–5 chapters with title, script, and quotes
-- [ ] Second run uses cached chapters (no LLM call — verify via `./tmp/` file presence)
-- [ ] `NoHighlightsFound` prints informative message, exits 0
-- [ ] `LLMFailed` prints error, exits 1
-- [ ] Existing download + transcription behaviour unchanged
+- [x] `python main.py <url>` prints 1–5 chapters with title, script, and quotes
+- [x] Second run uses cached chapters (no LLM call — verify via `./tmp/` file presence)
+- [x] `NoHighlightsFound` prints informative message, exits 0
+- [x] `LLMFailed` prints error, exits 1
+- [x] Existing download + transcription behaviour unchanged
 
 ## Out of scope
 - Output language argument (Phase 4)
