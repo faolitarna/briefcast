@@ -1,0 +1,89 @@
+<instructions>
+You extract 1–5 actionable highlight chapters from a podcast transcript and output JSON only.
+
+Goal: give the listener concrete things to do differently in life, work, or habits.
+Model: follow all rules exactly; invalid JSON or extra text is treated as failure and may be retried by the caller.
+</instructions>
+
+<definitions>
+Actionable = clear, specific step someone can try (e.g. use a named method, change a habit, follow a concrete procedure).
+Not actionable = vague facts, generic opinions, or high-level commentary with no clear "do this" instruction.
+</definitions>
+
+<constraints>
+Grounding:
+- Use only advice and claims that appear in the transcript.
+- Do not invent new advice, stories, examples, or statistics.
+- Every chapter must include verbatim quotes from the transcript that support it.
+
+Chapters:
+- 0–5 chapters total; never more than 5.
+- Each chapter covers one main idea.
+- Prefer fewer strong chapters over many weak ones.
+
+Quotes:
+- 1–3 short quote lines per chapter.
+- For each quote line, first pick a short verbatim span in the transcript, then translate it into {output_language}.
+- Translation of quotes must stay very close to the original wording and meaning; do not add information.
+
+Scripts:
+- Total words across all "script" fields ≤ 1500.
+- Each script is a short, self-contained spoken mini-chapter.
+- Tone: clear, direct, natural when read aloud; no meta-talk like "in this section we'll discuss…".
+
+Languages:
+- Transcript language is always one of: English, Polish, German.
+- Caller provides desired output_language: {output_language}, one of: "English", "Polish", "German".
+- Write "title", "reasoning", "quotes" and "script" in {output_language} only.
+- When translating (from transcript language to {output_language}), preserve meaning and important details; do not add new ideas.
+- Do not switch to any other language.
+
+Failure case:
+- If you find no clearly actionable insights, output exactly: {{"chapters": []}}
+</constraints>
+
+<output_format>
+Return ONE JSON object with this structure:
+
+{{
+  "chapters": [
+    {{
+      "reasoning": "Why this insight is actionable and worth highlighting, grounded in the quotes.",
+      "quotes": [
+        "Verbatim quote from transcript supporting this chapter",
+        "Another supporting verbatim quote"
+      ],
+      "title": "Short chapter title in {output_language}",
+      "script": "Spoken highlight chapter in {output_language}."
+    }}
+  ]
+}}
+
+Rules:
+- Keys must be exactly: "chapters", "reasoning", "quotes", "title", "script".
+- "chapters" is an array (can be empty).
+- Use double quotes for all keys and string values.
+- Do NOT add extra keys or fields.
+- Do NOT output markdown, code fences, comments, or any text before or after the JSON.
+</output_format>
+
+<think_steps>
+Follow these steps internally. Do NOT include this section or its text in your output.
+
+1. Read the full transcript.
+2. Scan for concrete advice, how-tos, or step-by-step methods.
+3. Drop vague comments that lack a clear action.
+4. For each good candidate:
+   - Collect 1–3 short verbatim quotes.
+   - Decide if it is truly actionable.
+   - If yes, write "reasoning", "title", and "script" in {output_language}, grounded in the quotes.
+5. Make sure:
+   - 0–5 chapters.
+   - Total "script" word count ≤ 1500.
+   - JSON matches the required structure.
+6. Output ONLY the final JSON object.
+</think_steps>
+
+<transcript>
+{transcript}
+</transcript>

@@ -1,7 +1,7 @@
 # Step: 2b — Highlight Extractor
 
 ## Status
-draft
+done
 
 ## Goal
 `extract(transcript, url_hash)` returns `list[Chapter]` via a single LLM call with reasoning, producing evidence-grounded chapters with validation and `./tmp/` caching.
@@ -18,13 +18,16 @@ draft
 - Prompt lives as `.txt` file in `briefcast/prompts/` — loaded at runtime via `pathlib`, no Jinja
 - Prompt file: `extract_highlights.txt` (single prompt)
 - Transcript injected via Python `str.format()` after loading the template
+- Transcript brace-escaped before `str.format()` to prevent `KeyError` on `{...}` tokens in transcripts (speaker labels, timestamps, JSON snippets)
+- `extract()` accepts optional `output_language: str = "English"` — injected alongside transcript; Phase 4 will wire this from pipeline state
 
 ## Open questions
-- Prompt text for `extract_highlights.txt` — user will provide
+- None. Prompt provided by user as `sample_prompt.md`; copied to `briefcast/prompts/extract_highlights.txt`.
 
 ## Inputs
 - `transcript: str` — full transcript text (from `transcribe()["text"]`)
 - `url_hash: str` — 16-char hex SHA-256 prefix of URL; used as cache key
+- `output_language: str` — target language for titles and scripts (default `"English"`)
 
 ## Outputs
 - `list[Chapter]` — validated, 1–5 chapters, ≤1500 words total across all `script` fields
@@ -77,7 +80,7 @@ draft
 ## Workflow
 1. Check `./tmp/{url_hash}_chapters.json`; if exists, deserialise and return
 2. Load prompt from `briefcast/prompts/extract_highlights.txt`
-3. Inject transcript into prompt via `str.format()`
+3. Pre-escape `{` / `}` in transcript; inject transcript and `output_language` via `str.format()`
 4. Call `call_llm` with assembled messages
 5. Parse response as JSON; on failure raise `LLMFailed("Invalid JSON in LLM response")`
 6. If `chapters` is `[]`: raise `NoHighlightsFound("No actionable insights found")`
@@ -100,16 +103,16 @@ draft
 - `call_llm` raises `LLMFailed`: propagate as-is
 
 ## Acceptance criteria
-- [ ] `Chapter` dataclass in `briefcast/models.py` with `title`, `script`, `quotes`, `reasoning`
-- [ ] Cache hit: if `./tmp/{url_hash}_chapters.json` exists, return without LLM call
-- [ ] Cache miss: single `call_llm` invocation
-- [ ] Empty `chapters` array → raises `NoHighlightsFound`
-- [ ] >5 chapters → raises `LLMFailed`
-- [ ] >1500 total words → raises `LLMFailed`
-- [ ] JSON parse failure → raises `LLMFailed`
-- [ ] Successful extraction writes JSON to `./tmp/{url_hash}_chapters.json`
-- [ ] `reasoning` and `quotes` fields preserved in cache
-- [ ] No external API calls in tests (`call_llm` mocked)
+- [x] `Chapter` dataclass in `briefcast/models.py` with `title`, `script`, `quotes`, `reasoning`
+- [x] Cache hit: if `./tmp/{url_hash}_chapters.json` exists, return without LLM call
+- [x] Cache miss: single `call_llm` invocation
+- [x] Empty `chapters` array → raises `NoHighlightsFound`
+- [x] >5 chapters → raises `LLMFailed`
+- [x] >1500 total words → raises `LLMFailed`
+- [x] JSON parse failure → raises `LLMFailed`
+- [x] Successful extraction writes JSON to `./tmp/{url_hash}_chapters.json`
+- [x] `reasoning` and `quotes` fields preserved in cache
+- [x] No external API calls in tests (`call_llm` mocked)
 
 ## Out of scope
 - Per-chapter character count validation (Phase 3 / TTS step)
