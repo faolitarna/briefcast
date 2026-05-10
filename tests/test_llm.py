@@ -1,0 +1,211 @@
+"""Tests for briefcast/tools/llm.py — LiteLLM wrapper with retry.
+
+All tests mock litellm.completion; no real API calls are made.
+"""
+
+from unittest.mock import MagicMock, call, patch
+
+import pytest
+
+from briefcast.errors import LLMFailed
+from briefcast.tools.llm import _DEFAULT_MODEL, _RETRY_WAITS, call_llm
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _make_response(content: str) -> MagicMock:
+    """Build a minimal litellm response mock."""
+    response = MagicMock()
+    response.choices[0].message.content = content
+    return response
+
+
+# ---------------------------------------------------------------------------
+# Success path
+# ---------------------------------------------------------------------------
+
+def test_call_llm_returns_content_on_first_attempt():
+    messages = [{"role": "user", "content": "hello"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response("world")
+        result = call_llm(messages)
+
+    assert result == "world"
+    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages)
+
+
+def test_call_llm_returns_empty_string_as_is():
+    """Empty content is returned without raising — caller validates."""
+    messages = [{"role": "user", "content": "hello"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response("")
+        result = call_llm(messages)
+
+    assert result == ""
+
+
+def test_call_llm_returns_empty_string_when_content_is_none():
+    """LiteLLM returns None content for tool calls / no-text responses — must be coerced to str."""
+    messages = [{"role": "user", "content": "hello"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response(None)
+        result = call_llm(messages)
+
+    assert result == ""
+    assert isinstance(result, str)
+
+
+# ---------------------------------------------------------------------------
+# Model resolution: argument → env var → default
+# ---------------------------------------------------------------------------
+
+def test_call_llm_uses_explicit_model_argument(monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response("ok")
+        call_llm(messages, model="anthropic/claude-3-haiku")
+
+    mock_completion.assert_called_once_with(
+        model="anthropic/claude-3-haiku", messages=messages
+    )
+
+
+def test_call_llm_uses_env_var_when_no_argument(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "openai/gpt-4o-mini")
+    messages = [{"role": "user", "content": "hi"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response("ok")
+        call_llm(messages)
+
+    mock_completion.assert_called_once_with(
+        model="openai/gpt-4o-mini", messages=messages
+    )
+
+
+def test_call_llm_falls_back_to_default_when_no_env_or_argument(monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response("ok")
+        call_llm(messages)
+
+    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages)
+
+
+def test_explicit_model_overrides_env_var(monkeypatch):
+    monkeypatch.setenv("LLM_MODEL", "openai/gpt-4o-mini")
+    messages = [{"role": "user", "content": "hi"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response("ok")
+        call_llm(messages, model="anthropic/claude-3-haiku")
+
+    mock_completion.assert_called_once_with(
+        model="anthropic/claude-3-haiku", messages=messages
+    )
+
+
+# ---------------------------------------------------------------------------
+# Retry behaviour
+# ---------------------------------------------------------------------------
+
+def test_call_llm_retries_on_failure_and_succeeds(monkeypatch):
+    """Fails twice, succeeds on third attempt — no LLMFailed raised."""
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+    attempts = [RuntimeError("timeout"), RuntimeError("timeout"), _make_response("ok")]
+
+    with (
+        patch("briefcast.tools.llm.litellm.completion", side_effect=attempts),
+        patch("briefcast.tools.llm.time.sleep") as mock_sleep,
+    ):
+        result = call_llm(messages)
+
+    assert result == "ok"
+    # Slept before attempt 2 and 3 (_RETRY_WAITS[0] and [1])
+    assert mock_sleep.call_args_list == [call(_RETRY_WAITS[0]), call(_RETRY_WAITS[1])]
+
+
+def test_call_llm_raises_llm_failed_after_4_failures(monkeypatch):
+    """All 4 attempts fail — must raise LLMFailed."""
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+
+    with (
+        patch(
+            "briefcast.tools.llm.litellm.completion",
+            side_effect=RuntimeError("api error"),
+        ),
+        patch("briefcast.tools.llm.time.sleep"),
+    ):
+        with pytest.raises(LLMFailed):
+            call_llm(messages)
+
+
+def test_call_llm_makes_exactly_4_attempts_on_full_failure(monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+
+    with (
+        patch(
+            "briefcast.tools.llm.litellm.completion",
+            side_effect=RuntimeError("api error"),
+        ) as mock_completion,
+        patch("briefcast.tools.llm.time.sleep"),
+    ):
+        with pytest.raises(LLMFailed):
+            call_llm(messages)
+
+    assert mock_completion.call_count == 4
+
+
+def test_call_llm_sleep_waits_match_retry_waits(monkeypatch):
+    """Sleeps must be exactly _RETRY_WAITS values (no sleep on first attempt)."""
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+
+    with (
+        patch(
+            "briefcast.tools.llm.litellm.completion",
+            side_effect=RuntimeError("fail"),
+        ),
+        patch("briefcast.tools.llm.time.sleep") as mock_sleep,
+    ):
+        with pytest.raises(LLMFailed):
+            call_llm(messages)
+
+    assert mock_sleep.call_count == len(_RETRY_WAITS)
+    actual_waits = [c.args[0] for c in mock_sleep.call_args_list]
+    assert actual_waits == _RETRY_WAITS
+
+
+def test_call_llm_no_sleep_on_first_attempt(monkeypatch):
+    """First attempt must not sleep."""
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+
+    with (
+        patch("briefcast.tools.llm.litellm.completion", return_value=_make_response("ok")),
+        patch("briefcast.tools.llm.time.sleep") as mock_sleep,
+    ):
+        call_llm(messages)
+
+    mock_sleep.assert_not_called()
+
+
+def test_call_llm_failed_message_includes_underlying_error(monkeypatch):
+    """LLMFailed message must include the last error — primary debugging signal on exhaustion."""
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+
+    with (
+        patch(
+            "briefcast.tools.llm.litellm.completion",
+            side_effect=RuntimeError("upstream 503"),
+        ),
+        patch("briefcast.tools.llm.time.sleep"),
+    ):
+        with pytest.raises(LLMFailed, match="upstream 503"):
+            call_llm(messages)

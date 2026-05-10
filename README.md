@@ -21,23 +21,22 @@ uv sync
 You'll need accounts and API keys for:
 
 - [ElevenLabs](https://elevenlabs.io) — transcription and TTS
-- [Anthropic](https://console.anthropic.com) — LLM (highlight extraction and translation)
+- [OpenAI](https://platform.openai.com) — LLM via LiteLLM (highlight extraction and translation)
 
-Copy `.env.example` to `.env` and fill in your keys:
-
-```bash
-cp .env.example .env
-```
-
-### Claude Code skills
-
-This project uses [Claude Code](https://docs.anthropic.com/en/docs/claude-code) with several skills from the [ElevenLabs skills registry](https://github.com/elevenlabs/skills). Install them with:
+Copy `.env.template` to `.env` and fill in your keys:
 
 ```bash
-npx skills add elevenlabs/skills
+cp .env.template .env
 ```
 
-The `skills-lock.json` in the repo pins exact versions — the installer will verify integrity.
+Required variables:
+
+- `ELEVENLABS_API_KEY` — your ElevenLabs API key
+- `OPENAI_API_KEY` — your OpenAI API key (LiteLLM reads this automatically)
+
+Optional:
+
+- `LLM_MODEL` — LiteLLM model string (default: `openai/gpt-5.4-mini`). See [LiteLLM docs](https://docs.litellm.ai/docs/providers) for supported providers.
 
 ## Usage
 

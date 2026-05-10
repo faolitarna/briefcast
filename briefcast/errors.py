@@ -4,3 +4,11 @@ class TranscriptionFailed(Exception):
 
 class QuotaExceeded(Exception):
     """ElevenLabs free tier quota exhausted — non-retryable."""
+
+
+class LLMFailed(Exception):
+    """LLM API error — retryable."""
+
+
+class NoHighlightsFound(Exception):
+    """Zero actionable insights found in transcript — non-retryable."""
