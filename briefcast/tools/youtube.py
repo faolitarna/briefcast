@@ -18,7 +18,7 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
 
     # TODO: DEV ONLY — remove before v1
     if dev_trim:
-        ydl_opts["download_ranges"] = lambda _, __: [{"start_time": 0, "end_time": 30}]
+        ydl_opts["download_ranges"] = lambda _, __: [{"start_time": 0, "end_time": 120}]
         ydl_opts["force_keyframes_at_cuts"] = True
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]

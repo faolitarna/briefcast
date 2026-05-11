@@ -19,7 +19,7 @@ if __name__ == "__main__":
         sys.exit(1)
 
     if DEV_TRIM:
-        print("[DEV] Trimming to 30s — remove DEV_TRIM before v1")
+        print("[DEV] Trimming to 120s — remove DEV_TRIM before v1")
 
     url = sys.argv[1]
     url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]  # cache key prefix — 16 hex chars is collision-safe for local tmp files
