@@ -68,7 +68,7 @@ def _extract_additional_formats(data: dict, transcript_path: Path) -> None:
         (parent / f"{stem}{ext}").write_text(content)
 
 
-def transcribe(audio_path: str) -> dict:
+def transcribe(audio_path: str | Path) -> dict:
     """Transcribe audio using ElevenLabs Scribe v2.
 
     Returns word-level timestamps and speaker diarization.
@@ -84,7 +84,7 @@ def transcribe(audio_path: str) -> dict:
     client = _get_client()
     last_error: Exception | None = None
 
-    for _, wait in enumerate([0] + _RETRY_WAITS):
+    for wait in [0] + _RETRY_WAITS:
         if wait:
             time.sleep(wait)
         try:
@@ -123,6 +123,7 @@ def synthesise(chapters: list[Chapter], work_dir: Path) -> list[Path]:
     TTS text = title + newline + script (title spoken before content).
     Skips chapters whose cache file already exists.
     """
+    work_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     for i, chapter in enumerate(chapters):
         cache_path = work_dir / f"ch_{i}.mp3"
@@ -146,7 +147,7 @@ def _synthesise_with_retry(text: str, output_path: Path) -> None:
     client = _get_client()
     last_error: Exception | None = None
 
-    for _, wait in enumerate([0] + _RETRY_WAITS):
+    for wait in [0] + _RETRY_WAITS:
         if wait:
             time.sleep(wait)
         try:

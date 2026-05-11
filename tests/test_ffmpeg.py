@@ -176,3 +176,14 @@ def test_assemble_error_message_includes_stderr(tmp_path):
     with patch(PATCH_SUBPROCESS, return_value=failed):
         with pytest.raises(AssembleFailed, match="badfilter"):
             assemble([tmp_path / "ch_0.mp3"], tmp_path / "output.m4a")
+
+
+def test_assemble_raises_when_no_audio_paths(tmp_path):
+    """Empty audio_paths raises AssembleFailed immediately, before calling ffmpeg."""
+    from briefcast.tools.ffmpeg import assemble
+
+    with patch(PATCH_SUBPROCESS, return_value=_fake_success()) as mock_run:
+        with pytest.raises(AssembleFailed, match="No chapter audio paths"):
+            assemble([], tmp_path / "output.m4a")
+
+    mock_run.assert_not_called()

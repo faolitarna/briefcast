@@ -89,6 +89,19 @@ def test_synthesise_uses_correct_voice_and_model(tmp_path):
     assert call_kwargs["model_id"] == _TTS_MODEL
 
 
+def test_synthesise_uses_correct_output_format(tmp_path):
+    """output_format must be mp3_44100_128 to guarantee audio quality."""
+    from briefcast.tools.elevenlabs import synthesise
+
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise([_make_chapter()], tmp_path)
+
+    call_kwargs = client.text_to_speech.convert.call_args.kwargs
+    assert call_kwargs["output_format"] == "mp3_44100_128"
+
+
 # ---------------------------------------------------------------------------
 # Cache hit
 # ---------------------------------------------------------------------------

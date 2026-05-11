@@ -10,6 +10,9 @@ def assemble(audio_paths: list[Path], output_path: Path) -> Path:
     Inserts 1.5s of silence between chapters, normalises to -16 LUFS,
     encodes as AAC-LC 128 kbps 44.1 kHz.
     """
+    if not audio_paths:
+        raise AssembleFailed("No chapter audio paths provided")
+
     n = len(audio_paths)
     filter_complex = _build_filter(n)
 
@@ -28,7 +31,10 @@ def assemble(audio_paths: list[Path], output_path: Path) -> Path:
         str(output_path),
     ]
 
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired as e:
+        raise AssembleFailed(f"ffmpeg timed out after 300s") from e
     if result.returncode != 0:
         raise AssembleFailed(
             f"ffmpeg exited {result.returncode}: {result.stderr[-500:]}"
