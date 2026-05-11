@@ -62,8 +62,8 @@ def _run_main(
         patch("briefcast.tools.youtube.download_audio", dl),
         patch("briefcast.tools.elevenlabs.transcribe", tr),
         patch("briefcast.tools.extractor.extract", ex),
-        patch("briefcast.tools.elevenlabs.synthesise", sy),
-        patch("briefcast.tools.ffmpeg.assemble", asm),
+        patch("briefcast.tools.elevenlabs.synthesise_chapters", sy),
+        patch("briefcast.tools.ffmpeg.concat_to_m4a", asm),
         patch("builtins.print", fake_print),
         patch("pathlib.Path.mkdir"),  # prevent real tmp/ dir creation in tests
     ):

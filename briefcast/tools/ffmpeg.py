@@ -4,7 +4,7 @@ from pathlib import Path
 from briefcast.errors import AssembleFailed
 
 
-def assemble(audio_paths: list[Path], output_path: Path) -> Path:
+def concat_to_m4a(audio_paths: list[Path], output_path: Path) -> Path:
     """Concatenate chapter MP3s into a single .m4a highlight reel.
 
     Inserts 1.5s of silence between chapters, normalises to -16 LUFS,

@@ -7,9 +7,9 @@ from dotenv import load_dotenv
 load_dotenv()  # load .env before any SDK imports read env vars
 
 from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed
-from briefcast.tools.elevenlabs import synthesise, transcribe
+from briefcast.tools.elevenlabs import synthesise_chapters, transcribe
 from briefcast.tools.extractor import extract
-from briefcast.tools.ffmpeg import assemble
+from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.youtube import download_audio
 
 # DEV ONLY — remove before v1
@@ -52,14 +52,14 @@ if __name__ == "__main__":
 
     print(f"Synthesising {len(chapters)} chapter(s)...")
     try:
-        chapter_paths = synthesise(chapters, work_dir)
+        chapter_paths = synthesise_chapters(chapters, work_dir)
     except TTSFailed as exc:
         print(f"TTS failed: {exc}")
         sys.exit(1)
 
     print("Assembling audio...")
     try:
-        output_path = assemble(chapter_paths, work_dir / "output.m4a")
+        output_path = concat_to_m4a(chapter_paths, work_dir / "output.m4a")
     except AssembleFailed as exc:
         print(f"Assembly failed: {exc}")
         sys.exit(1)

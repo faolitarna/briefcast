@@ -15,6 +15,10 @@ _client: ElevenLabs | None = None
 
 _RETRY_WAITS = [5, 15, 30]  # seconds between attempts; max 4 attempts, ~50s total
 
+_VOICE_ID = "Z3R5wn05IrDiVCyEkUrK"
+_TTS_MODEL = "eleven_multilingual_v2"
+_MAX_TTS_CHARS = 2500
+
 
 def _get_client() -> ElevenLabs:
     """Lazy init — ensures client is created after load_dotenv() has run."""
@@ -112,12 +116,7 @@ def transcribe(audio_path: str | Path) -> dict:
     raise TranscriptionFailed("Transcription failed after 4 attempts") from last_error
 
 
-_VOICE_ID = "Z3R5wn05IrDiVCyEkUrK"
-_TTS_MODEL = "eleven_multilingual_v2"
-_MAX_TTS_CHARS = 2500
-
-
-def synthesise(chapters: list[Chapter], work_dir: Path) -> list[Path]:
+def synthesise_chapters(chapters: list[Chapter], work_dir: Path) -> list[Path]:
     """Synthesise each chapter to an MP3 file in work_dir.
 
     TTS text = title + newline + script (title spoken before content).
@@ -137,13 +136,13 @@ def synthesise(chapters: list[Chapter], work_dir: Path) -> list[Path]:
                 f"Chapter {i} text is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
             )
 
-        _synthesise_with_retry(text, cache_path)
+        _call_tts(text, cache_path)
         paths.append(cache_path)
 
     return paths
 
 
-def _synthesise_with_retry(text: str, output_path: Path) -> None:
+def _call_tts(text: str, output_path: Path) -> None:
     client = _get_client()
     last_error: Exception | None = None
 
