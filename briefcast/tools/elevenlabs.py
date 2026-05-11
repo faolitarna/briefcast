@@ -87,11 +87,14 @@ def transcribe(audio_path: str | Path) -> dict:
 
     client = _get_client()
     last_error: Exception | None = None
+    attempts = 1 + len(_RETRY_WAITS)
 
-    for wait in [0] + _RETRY_WAITS:
+    for attempt, wait in enumerate(([0] + _RETRY_WAITS), start=1):
         if wait:
+            print(f"[Transcribe] retrying in {wait}s (attempt {attempt}/{attempts})...")
             time.sleep(wait)
         try:
+            print(f"[Transcribe] attempt {attempt}/{attempts}: calling Scribe v2...")
             with open(audio_path, "rb") as f:
                 result = client.speech_to_text.convert(
                     file=f,
@@ -108,12 +111,14 @@ def transcribe(audio_path: str | Path) -> dict:
         except ApiError as e:
             if _is_quota_exceeded(e):
                 raise QuotaExceeded(str(e)) from e
+            print(f"[Transcribe] attempt {attempt}/{attempts} failed: {e.status_code} {e.body}")
             last_error = TranscriptionFailed(str(e))
 
         except (ConnectionError, TimeoutError) as e:
+            print(f"[Transcribe] attempt {attempt}/{attempts} failed: {e}")
             last_error = TranscriptionFailed(str(e))
 
-    raise TranscriptionFailed("Transcription failed after 4 attempts") from last_error
+    raise TranscriptionFailed(f"Transcription failed after {attempts} attempts: {last_error}") from last_error
 
 
 def synthesise_chapters(chapters: list[Chapter], work_dir: Path) -> list[Path]:
@@ -127,6 +132,7 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path) -> list[Path]:
     for i, chapter in enumerate(chapters):
         cache_path = work_dir / f"ch_{i}.mp3"
         if cache_path.exists():
+            print(f"[TTS] ch_{i}.mp3: cache hit, skipping")
             paths.append(cache_path)
             continue
 
@@ -136,7 +142,9 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path) -> list[Path]:
                 f"Chapter {i} text is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
             )
 
+        print(f"[TTS] ch_{i}.mp3: synthesising {len(text)} chars — \"{chapter.title}\"")
         _call_tts(text, cache_path)
+        print(f"[TTS] ch_{i}.mp3: done")
         paths.append(cache_path)
 
     return paths
@@ -145,9 +153,11 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path) -> list[Path]:
 def _call_tts(text: str, output_path: Path) -> None:
     client = _get_client()
     last_error: Exception | None = None
+    attempts = 1 + len(_RETRY_WAITS)
 
-    for wait in [0] + _RETRY_WAITS:
+    for attempt, wait in enumerate(([0] + _RETRY_WAITS), start=1):
         if wait:
+            print(f"[TTS] retrying in {wait}s (attempt {attempt}/{attempts})...")
             time.sleep(wait)
         try:
             audio = client.text_to_speech.convert(
@@ -161,8 +171,10 @@ def _call_tts(text: str, output_path: Path) -> None:
         except ApiError as e:
             if _is_quota_exceeded(e):
                 raise QuotaExceeded(str(e)) from e
+            print(f"[TTS] attempt {attempt}/{attempts} failed: {e.status_code} {e.body}")
             last_error = TTSFailed(str(e))
         except (ConnectionError, TimeoutError) as e:
+            print(f"[TTS] attempt {attempt}/{attempts} failed: {e}")
             last_error = TTSFailed(str(e))
 
-    raise TTSFailed("TTS failed after 4 attempts") from last_error
+    raise TTSFailed(f"TTS failed after {attempts} attempts: {last_error}") from last_error
