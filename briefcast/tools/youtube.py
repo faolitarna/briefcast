@@ -1,18 +1,18 @@
-import os
+from pathlib import Path
 
 import yt_dlp
 
 
-def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) -> str:
-    """Download audio from a YouTube URL. Returns the output file path.
+def download_audio(url: str, work_dir: Path, dev_trim: bool = False) -> Path:
+    """Download audio from a YouTube URL into work_dir. Returns the output file path.
 
-    Caches to output_dir — skips download if the file already exists.
+    Caches to work_dir — skips download if the file already exists.
     """
-    os.makedirs(output_dir, exist_ok=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
 
     ydl_opts = {
         "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
-        "outtmpl": f"{output_dir}/%(title)s.%(ext)s",
+        "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
         "quiet": True,
     }
 
@@ -26,19 +26,19 @@ def download_audio(url: str, output_dir: str = "./tmp", dev_trim: bool = False) 
         if info is None:
             raise ValueError(f"Could not retrieve video info for: {url}")
 
-        cached = _find_cached(output_dir, info.get("title") or "")
+        cached = _find_cached(work_dir, info.get("title") or "")
         if cached:
             return cached
 
         info = ydl.extract_info(url, download=True)
         if info is None:
             raise ValueError(f"Download failed for: {url}")
-        return ydl.prepare_filename(info)
+        return Path(ydl.prepare_filename(info))
 
 
-def _find_cached(output_dir: str, title: str) -> str | None:
+def _find_cached(work_dir: Path, title: str) -> Path | None:
     """Return path to cached file matching title (any extension), or None."""
-    for name in os.listdir(output_dir):
-        if os.path.splitext(name)[0] == title:
-            return os.path.join(output_dir, name)
+    for p in work_dir.iterdir():
+        if p.stem == title:
+            return p
     return None

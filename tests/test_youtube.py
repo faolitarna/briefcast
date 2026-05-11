@@ -9,6 +9,8 @@ Design principles used here:
 """
 
 import os
+from pathlib import Path
+
 import pytest
 from unittest.mock import patch
 
@@ -18,36 +20,28 @@ from briefcast.tools.youtube import download_audio, _find_cached
 # ---------------------------------------------------------------------------
 # _find_cached — pure filesystem lookup, no network
 # ---------------------------------------------------------------------------
-# Why test this separately from download_audio?
-# It's the function that replaced the buggy glob_escape + glob approach.
-# Testing it in isolation lets us verify it handles special characters
-# correctly — the exact scenario that was broken before.
-#
-# We use tmp_path (real filesystem) instead of mocking os.listdir because
-# the function is simple enough that a real directory is clearer and safer.
-# ---------------------------------------------------------------------------
 
 def test_find_cached_returns_path_when_file_exists(tmp_path):
     """When a file with the matching title stem exists, return its full path."""
     (tmp_path / "My Video.webm").touch()
 
-    result = _find_cached(str(tmp_path), "My Video")
+    result = _find_cached(tmp_path, "My Video")
 
-    assert result == str(tmp_path / "My Video.webm")
+    assert result == tmp_path / "My Video.webm"
 
 
 def test_find_cached_returns_none_when_no_match(tmp_path):
     """When no file matches the title, return None."""
     (tmp_path / "Other Video.webm").touch()
 
-    result = _find_cached(str(tmp_path), "My Video")
+    result = _find_cached(tmp_path, "My Video")
 
     assert result is None
 
 
 def test_find_cached_returns_none_for_empty_dir(tmp_path):
     """An empty directory has no matches — should not crash."""
-    result = _find_cached(str(tmp_path), "My Video")
+    result = _find_cached(tmp_path, "My Video")
 
     assert result is None
 
@@ -62,42 +56,26 @@ def test_find_cached_handles_special_characters(tmp_path, title):
     """Titles with glob-special characters ([ ] * ?) must match exactly.
 
     This is the scenario that was broken with the old glob_escape approach.
-    Now we use os.listdir + splitext — no escaping needed.
+    Now we use Path.iterdir() + stem comparison — no escaping needed.
     """
     (tmp_path / f"{title}.m4a").touch()
 
-    result = _find_cached(str(tmp_path), title)
+    result = _find_cached(tmp_path, title)
 
-    assert result == str(tmp_path / f"{title}.m4a")
+    assert result == tmp_path / f"{title}.m4a"
 
 
 def test_find_cached_ignores_partial_stem_match(tmp_path):
-    """A file whose stem is a substring of the title must not match.
-
-    e.g. "My Video Extended.webm" should not match title "My Video".
-    """
+    """A file whose stem is a substring of the title must not match."""
     (tmp_path / "My Video Extended.webm").touch()
 
-    result = _find_cached(str(tmp_path), "My Video")
+    result = _find_cached(tmp_path, "My Video")
 
     assert result is None
 
 
 # ---------------------------------------------------------------------------
 # download_audio — side-effectful, wraps yt_dlp
-# ---------------------------------------------------------------------------
-# Strategy: patch yt_dlp.YoutubeDL at the point it is *used* (inside the
-# youtube module), not at the point it is *defined* (in yt_dlp).
-#
-# The patch target "briefcast.tools.youtube.yt_dlp.YoutubeDL" intercepts
-# the `with yt_dlp.YoutubeDL(opts) as ydl:` call in the module under test.
-#
-# Inside that single with-block, extract_info is called twice:
-#   1st — metadata fetch (download=False)
-#   2nd — actual download (download=True)
-#
-# We use extract_info.side_effect=[result1, result2] to return different
-# values for each call on the same mock instance.
 # ---------------------------------------------------------------------------
 
 PATCH_TARGET = "briefcast.tools.youtube.yt_dlp.YoutubeDL"
@@ -115,10 +93,9 @@ def test_returns_cached_file_without_downloading(tmp_path, make_ydl_context):
     cached_file.touch()
 
     with patch(PATCH_TARGET, return_value=ctx):
-        result = download_audio(FAKE_URL, output_dir=str(tmp_path))
+        result = download_audio(FAKE_URL, work_dir=tmp_path)
 
-    assert result == str(cached_file)
-    # extract_info called once (metadata only), not twice.
+    assert result == cached_file
     ctx.extract_info.assert_called_once()
 
 
@@ -126,73 +103,55 @@ def test_downloads_when_cache_miss(tmp_path, make_ydl_context):
     """When no cached file exists, perform the download and return the path
     reported by prepare_filename.
     """
-    expected_path = str(tmp_path / "My Video.webm")
-    ctx = make_ydl_context(title="My Video", filename=expected_path)
-    # Two calls to extract_info: metadata, then download.
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
     with patch(PATCH_TARGET, return_value=ctx):
-        result = download_audio(FAKE_URL, output_dir=str(tmp_path))
+        result = download_audio(FAKE_URL, work_dir=tmp_path)
 
     assert result == expected_path
 
 
 def test_raises_value_error_when_metadata_returns_none(tmp_path, make_ydl_context):
-    """If extract_info returns None during the metadata fetch, raise ValueError.
-
-    This guards against yt_dlp returning None for invalid or private videos.
-    """
+    """If extract_info returns None during the metadata fetch, raise ValueError."""
     ctx = make_ydl_context()
     ctx.extract_info.return_value = None
 
     with patch(PATCH_TARGET, return_value=ctx):
         with pytest.raises(ValueError, match="Could not retrieve video info"):
-            download_audio(FAKE_URL, output_dir=str(tmp_path))
+            download_audio(FAKE_URL, work_dir=tmp_path)
 
 
 def test_raises_value_error_when_download_returns_none(tmp_path, make_ydl_context):
-    """If extract_info returns None during the actual download, raise ValueError.
-
-    A cache miss triggers the download path — we still need to guard
-    against a None result at that stage.
-    """
+    """If extract_info returns None during the actual download, raise ValueError."""
     ctx = make_ydl_context(title="My Video")
-    # First call succeeds (metadata), second returns None (download fails).
     ctx.extract_info.side_effect = [{"title": "My Video"}, None]
 
     with patch(PATCH_TARGET, return_value=ctx):
         with pytest.raises(ValueError, match="Download failed"):
-            download_audio(FAKE_URL, output_dir=str(tmp_path))
+            download_audio(FAKE_URL, work_dir=tmp_path)
 
 
-def test_creates_output_dir_if_missing(tmp_path, make_ydl_context):
-    """output_dir is created if it does not exist.
+def test_creates_work_dir_if_missing(tmp_path, make_ydl_context):
+    """work_dir is created if it does not exist."""
+    new_dir = tmp_path / "deep" / "subdir"
+    assert not new_dir.exists()
 
-    This prevents callers from having to manually mkdir before calling.
-    """
-    new_dir = str(tmp_path / "deep" / "subdir")
-    assert not os.path.exists(new_dir)
-
-    expected_path = os.path.join(new_dir, "My Video.webm")
-    ctx = make_ydl_context(title="My Video", filename=expected_path)
+    expected_path = new_dir / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
     with patch(PATCH_TARGET, return_value=ctx):
-        download_audio(FAKE_URL, output_dir=new_dir)
+        download_audio(FAKE_URL, work_dir=new_dir)
 
-    assert os.path.isdir(new_dir)
+    assert new_dir.is_dir()
 
 
 def test_dev_trim_adds_range_and_keyframe_options(tmp_path, make_ydl_context):
-    """When dev_trim=True, the ydl_opts passed to YoutubeDL must include
-    download_ranges (callable) and force_keyframes_at_cuts=True.
-
-    Why test the options dict?
-    We can't observe yt_dlp's internal behaviour, but we can assert that we
-    are asking it to do the right thing via the options we pass.
-    """
-    expected_path = str(tmp_path / "My Video.webm")
-    ctx = make_ydl_context(title="My Video", filename=expected_path)
+    """When dev_trim=True, ydl_opts must include download_ranges and force_keyframes_at_cuts."""
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
     captured_opts: list[dict] = []
@@ -202,21 +161,18 @@ def test_dev_trim_adds_range_and_keyframe_options(tmp_path, make_ydl_context):
         return ctx
 
     with patch(PATCH_TARGET, side_effect=capturing_constructor):
-        download_audio(FAKE_URL, output_dir=str(tmp_path), dev_trim=True)
+        download_audio(FAKE_URL, work_dir=tmp_path, dev_trim=True)
 
     opts = captured_opts[0]
-    assert "download_ranges" in opts, "dev_trim must set download_ranges"
-    assert callable(opts["download_ranges"]), "download_ranges must be a callable"
+    assert "download_ranges" in opts
+    assert callable(opts["download_ranges"])
     assert opts["force_keyframes_at_cuts"] is True
 
 
 def test_dev_trim_not_set_by_default(tmp_path, make_ydl_context):
-    """Without dev_trim, the trim options must be absent from ydl_opts.
-
-    This ensures dev-only behaviour doesn't accidentally leak into production.
-    """
-    expected_path = str(tmp_path / "My Video.webm")
-    ctx = make_ydl_context(title="My Video", filename=expected_path)
+    """Without dev_trim, trim options must be absent from ydl_opts."""
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
     captured_opts: list[dict] = []
@@ -226,7 +182,7 @@ def test_dev_trim_not_set_by_default(tmp_path, make_ydl_context):
         return ctx
 
     with patch(PATCH_TARGET, side_effect=capturing_constructor):
-        download_audio(FAKE_URL, output_dir=str(tmp_path))
+        download_audio(FAKE_URL, work_dir=tmp_path)
 
     opts = captured_opts[0]
     assert "download_ranges" not in opts
