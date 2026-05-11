@@ -125,7 +125,7 @@ TTS synthesis, ffmpeg assembly, end-to-end orchestration (EN only).
 - Built `briefcast/tools/ffmpeg.py` — `concat_to_m4a()` with silence gaps, loudnorm, AAC-LC encoding
 - Wired pipeline in `main.py`: download → transcribe → extract → TTS → assemble → .m4a
 - **Note:** TTS lives in `elevenlabs.py` (one file per service), not a separate `tts.py`
-- **Note:** End-to-end not fully verified — TTS call hit credit limit during testing
+- **Demo:** URL → playable .m4a highlight reel (EN only) ✅ verified
 
 ### Phase 4: Translation
 Conditional translation node, multi-language TTS voice selection.
@@ -166,5 +166,5 @@ Retry strategy, error taxonomy, quota checks, caching audit, cleanup.
 - [x] Intermediate outputs are cached to `./tmp/` and reused on re-run
 - [x] Chapter titles are spoken aloud before each chapter's content
 - [x] 1.5 seconds of silence between chapters
-- [ ] Output .m4a meets format spec (AAC-LC, 128 kbps, -16 LUFS) and plays on iPhone *(format correct in code; not verified on device — TTS credits ran out before full run)*
-- [ ] Pipeline runs fully locally with no manual steps between URL input and audio output *(implemented; full end-to-end run not completed due to TTS credit issue)*
+- [ ] Output .m4a meets format spec (AAC-LC, 128 kbps, -16 LUFS) and plays on iPhone *(format correct in code; end-to-end run confirmed working — iPhone playback not verified)*
+- [x] Pipeline runs fully locally with no manual steps between URL input and audio output
