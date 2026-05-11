@@ -6,16 +6,17 @@ from briefcast.models import Chapter
 from briefcast.prompts import load_prompt
 from briefcast.tools.llm import call_llm
 
-_TMP = Path("./tmp")
-
 
 def extract(
     transcript: str,
-    url_hash: str,  # caller must supply a stable hash; this function does not hash the URL
+    cache_path: Path,
     output_language: str = "English",
 ) -> list[Chapter]:
-    cache_path = _TMP / f"{url_hash}_chapters.json"
+    """Extract actionable highlights from transcript text.
 
+    cache_path: caller-supplied path for the JSON cache (e.g. work_dir / "chapters.json").
+    Results are written to cache_path after validation; re-run reads from cache.
+    """
     if cache_path.exists():
         return _load_cache(cache_path)
 
@@ -54,13 +55,12 @@ def extract(
         for c in chapters_data
     ]
 
-    # Word budget covers scripts only — quotes and reasoning are excluded.
     total_words = sum(len(c.script.split()) for c in chapters)
     if total_words > 1500:
         raise LLMFailed(f"Chapter scripts exceed 1500 words: {total_words}")
 
-    # Cache written only after all validation passes, so invalid responses are never persisted.
-    _TMP.mkdir(exist_ok=True)
+    # Cache written only after all validation passes.
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
     cache_path.write_text(
         json.dumps(
             [
