@@ -1,13 +1,15 @@
 import hashlib
 import sys
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 load_dotenv()  # load .env before any SDK imports read env vars
 
-from briefcast.errors import LLMFailed, NoHighlightsFound
-from briefcast.tools.elevenlabs import transcribe
+from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed
+from briefcast.tools.elevenlabs import synthesise, transcribe
 from briefcast.tools.extractor import extract
+from briefcast.tools.ffmpeg import assemble
 from briefcast.tools.youtube import download_audio
 
 # DEV ONLY — remove before v1
@@ -22,33 +24,44 @@ if __name__ == "__main__":
         print("[DEV] Trimming to 120s — remove DEV_TRIM before v1")
 
     url = sys.argv[1]
-    url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]  # cache key prefix — 16 hex chars is collision-safe for local tmp files
+    url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]
+
+    work_dir = Path("tmp") / url_hash
+    work_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"Downloading: {url}")
-    path = download_audio(url, dev_trim=DEV_TRIM)
+    path = download_audio(url, work_dir, dev_trim=DEV_TRIM)
     print(f"Saved to: {path}")
 
     print("Transcribing...")
     transcript = transcribe(path)
-    word_count = sum(1 for w in transcript.get("words", []) if w.get("type") == "word")  # Scribe "words" array mixes word tokens and punctuation/spacing tokens
+    word_count = sum(
+        1 for w in transcript.get("words", []) if w.get("type") == "word"
+    )
     print(f"Done — language: {transcript.get('language_code')}, words: {word_count}")
 
     print("Extracting highlights...")
     try:
-        chapters = extract(transcript["text"], url_hash)
+        chapters = extract(transcript["text"], work_dir / "chapters.json")
     except NoHighlightsFound as exc:
         print(f"No highlights found: {exc}")
-        sys.exit(0)  # successful run, just nothing to emit
+        sys.exit(0)
     except LLMFailed as exc:
         print(f"Extraction failed: {exc}")
         sys.exit(1)
 
-    for i, chapter in enumerate(chapters, start=1):
-        if i > 1:
-            print()
-        print(f"=== Chapter {i}: {chapter.title} ===")
-        print(chapter.script)
-        print()
-        print("Supporting quotes:")
-        for quote in chapter.quotes:
-            print(f'  - "{quote}"')
+    print(f"Synthesising {len(chapters)} chapter(s)...")
+    try:
+        chapter_paths = synthesise(chapters, work_dir)
+    except TTSFailed as exc:
+        print(f"TTS failed: {exc}")
+        sys.exit(1)
+
+    print("Assembling audio...")
+    try:
+        output_path = assemble(chapter_paths, work_dir / "output.m4a")
+    except AssembleFailed as exc:
+        print(f"Assembly failed: {exc}")
+        sys.exit(1)
+
+    print(f"Done: {output_path}")
