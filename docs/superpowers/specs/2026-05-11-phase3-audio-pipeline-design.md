@@ -26,7 +26,9 @@ tmp/<url_hash>/
 
 ## New Components
 
-### `briefcast/tools/tts.py`
+### `briefcast/tools/elevenlabs.py` — new function `synthesise()`
+
+`synthesise()` added to `elevenlabs.py` (all ElevenLabs calls live in one file per AGENTS.md "one file per service" rule). Shares existing client init, `_is_quota_exceeded`, and `_RETRY_WAITS`.
 
 **Function:** `synthesise(chapters: list[Chapter], work_dir: Path) -> list[Path]`
 
@@ -103,7 +105,7 @@ except AssembleFailed as exc:
 
 All tests mock external APIs — no real calls.
 
-- `tests/test_tts.py`
+- `tests/test_elevenlabs.py` (new — covers synthesise)
   - Happy path: synthesise returns list of MP3 paths
   - Cache hit: API not called when `ch_N.mp3` exists
   - Char limit exceeded: raises `TTSFailed` without calling API

@@ -10,8 +10,7 @@ Project-specific rules. Shared agents in `.dev-agents/agents/`. Project agents i
 - Tier 2 — LLM reasoning (highlight extraction, translation via LiteLLM)
 
 ### Layer boundaries
-- `main.py` — CLI entry point only
-- `briefcast/pipeline.py` — orchestration (state machine, step transitions)
+- `main.py` — CLI entry point and pipeline orchestration
 - `briefcast/tools/` — all external I/O (one file per service)
 - `briefcast/models.py` — dataclasses / structured data
 - No LLM calls outside `briefcast/tools/llm.py`
