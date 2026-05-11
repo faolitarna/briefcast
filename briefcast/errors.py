@@ -12,3 +12,11 @@ class LLMFailed(Exception):
 
 class NoHighlightsFound(Exception):
     """Zero actionable insights found in transcript — non-retryable."""
+
+
+class TTSFailed(Exception):
+    """ElevenLabs TTS error — retryable for transient API failures."""
+
+
+class AssembleFailed(Exception):
+    """ffmpeg encoding error — non-retryable."""
