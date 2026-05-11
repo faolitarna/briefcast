@@ -108,25 +108,24 @@ The LLM must ground all highlights in actual transcript content. The extraction 
 Project setup, spec, YouTube audio download, ElevenLabs Scribe v2 transcription.
 - **Demo:** URL → downloaded audio → transcript JSON
 
-### Phase 2: Highlight Extraction
+### Phase 2: Highlight Extraction [DONE]
 LiteLLM integration, evidence-first extraction prompt, actionable insight filtering.
-- Build `briefcast/tools/llm.py` — LiteLLM wrapper
-- Build extraction logic with validation (word count ≤1,500, chapters ≤5, `no_highlights` case)
+- Built `briefcast/tools/llm.py` — LiteLLM wrapper with retry
+- Built `briefcast/tools/extractor.py` — evidence-first extraction, word count validation, `NoHighlightsFound`
 - **Demo:** URL → printed chapters with supporting quotes
-- **Risk:** Prompt quality determines project value — validate before building audio
 
 **Substeps** (see `specs/steps/`):
 - [2a: LLM Infrastructure](steps/step-2a.md) — `call_llm()` wrapper with retry; `LLMFailed` + `NoHighlightsFound` errors
 - [2b: Highlight Extractor](steps/step-2b.md) — `Chapter` dataclass; single-call extraction with reasoning; validation; caching
 - [2c: Demo Wiring](steps/step-2c.md) — extend `main.py`; print chapters to stdout
 
-### Phase 3: Audio Pipeline
+### Phase 3: Audio Pipeline [DONE]
 TTS synthesis, ffmpeg assembly, end-to-end orchestration (EN only).
-- Mini-spec for orchestration design (state shape, caching, wiring)
-- Build `briefcast/tools/tts.py` — per-chapter ElevenLabs TTS (<2,500 chars each)
-- Build `briefcast/tools/ffmpeg.py` — silence gaps, loudnorm, AAC-LC encoding
-- Wire pipeline in `main.py`: download → transcribe → extract → TTS → assemble
-- **Demo:** URL → playable .m4a highlight reel (EN only)
+- `synthesise_chapters()` added to `briefcast/tools/elevenlabs.py` — per-chapter TTS, caching, 2,500-char guard
+- Built `briefcast/tools/ffmpeg.py` — `concat_to_m4a()` with silence gaps, loudnorm, AAC-LC encoding
+- Wired pipeline in `main.py`: download → transcribe → extract → TTS → assemble → .m4a
+- **Note:** TTS lives in `elevenlabs.py` (one file per service), not a separate `tts.py`
+- **Note:** End-to-end not fully verified — TTS call hit credit limit during testing
 
 ### Phase 4: Translation
 Conditional translation node, multi-language TTS voice selection.
@@ -153,19 +152,19 @@ Retry strategy, error taxonomy, quota checks, caching audit, cleanup.
 - Which ElevenLabs voices will be used for each output language (EN / PL / DE)? To be selected and tested before building the TTS node.
 
 ## Success Criteria
-- [ ] A 45-minute English podcast produces a highlight clip in under 10 minutes of processing time
-- [ ] Output contains 1–5 titled mini-chapters totalling ≤ 10 minutes
-- [ ] All highlights are actionable by the extraction criterion above — no generic summaries
-- [ ] Translation node is skipped when input and output language match
-- [ ] Output audio is correctly synthesised in Polish when Polish is selected
-- [ ] Output audio is correctly synthesised in German when German is selected
-- [ ] Retryable errors use exponential backoff; non-retryable errors halt immediately
-- [ ] Extractor grounds highlights in transcript quotes (evidence-first prompting)
-- [ ] Extractor returns `no_highlights` when zero actionable insights are found
-- [ ] Combined chapter scripts do not exceed 1,500 words
-- [ ] Each TTS request stays under 2,500 characters
-- [ ] Intermediate outputs are cached to `./tmp/` and reused on re-run
-- [ ] Chapter titles are spoken aloud before each chapter's content
-- [ ] 1.5 seconds of silence between chapters
-- [ ] Output .m4a meets format spec (AAC-LC, 128 kbps, -16 LUFS) and plays on iPhone
-- [ ] Pipeline runs fully locally with no manual steps between URL input and audio output
+- [ ] A 45-minute English podcast produces a highlight clip in under 10 minutes of processing time *(not verified — DEV_TRIM=True caps input to 120s)*
+- [ ] Output contains 1–5 titled mini-chapters totalling ≤ 10 minutes *(chapters ≤5 and scripts ≤1,500 words enforced; audio duration not capped programmatically)*
+- [ ] All highlights are actionable by the extraction criterion above — no generic summaries *(evidence-first prompt implemented; quality depends on LLM output, not verified at scale)*
+- [ ] Translation node is skipped when input and output language match *(Phase 4 — not started)*
+- [ ] Output audio is correctly synthesised in Polish when Polish is selected *(Phase 4 — not started)*
+- [ ] Output audio is correctly synthesised in German when German is selected *(Phase 4 — not started)*
+- [ ] Retryable errors use exponential backoff; non-retryable errors halt immediately *(LLM, TTS, Transcription have retry [0s,5s,15s,30s]; `DownloadFailed` has no retry yet — Phase 5 gap)*
+- [x] Extractor grounds highlights in transcript quotes (evidence-first prompting)
+- [x] Extractor returns `no_highlights` when zero actionable insights are found
+- [x] Combined chapter scripts do not exceed 1,500 words
+- [x] Each TTS request stays under 2,500 characters
+- [x] Intermediate outputs are cached to `./tmp/` and reused on re-run
+- [x] Chapter titles are spoken aloud before each chapter's content
+- [x] 1.5 seconds of silence between chapters
+- [ ] Output .m4a meets format spec (AAC-LC, 128 kbps, -16 LUFS) and plays on iPhone *(format correct in code; not verified on device — TTS credits ran out before full run)*
+- [ ] Pipeline runs fully locally with no manual steps between URL input and audio output *(implemented; full end-to-end run not completed due to TTS credit issue)*
