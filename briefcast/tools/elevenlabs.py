@@ -8,7 +8,8 @@ from elevenlabs.core import ApiError
 
 from elevenlabs.types.export_options import ExportOptions_SegmentedJson, ExportOptions_Srt
 
-from briefcast.errors import QuotaExceeded, TranscriptionFailed
+from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
+from briefcast.models import Chapter
 
 _client: ElevenLabs | None = None
 
@@ -109,3 +110,59 @@ def transcribe(audio_path: str) -> dict:
             last_error = TranscriptionFailed(str(e))
 
     raise TranscriptionFailed("Transcription failed after 4 attempts") from last_error
+
+
+_VOICE_ID = "Z3R5wn05IrDiVCyEkUrK"
+_TTS_MODEL = "eleven_multilingual_v2"
+_MAX_TTS_CHARS = 2500
+
+
+def synthesise(chapters: list[Chapter], work_dir: Path) -> list[Path]:
+    """Synthesise each chapter to an MP3 file in work_dir.
+
+    TTS text = title + newline + script (title spoken before content).
+    Skips chapters whose cache file already exists.
+    """
+    paths: list[Path] = []
+    for i, chapter in enumerate(chapters):
+        cache_path = work_dir / f"ch_{i}.mp3"
+        if cache_path.exists():
+            paths.append(cache_path)
+            continue
+
+        text = f"{chapter.title}\n\n{chapter.script}"
+        if len(text) > _MAX_TTS_CHARS:
+            raise TTSFailed(
+                f"Chapter {i} text is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
+            )
+
+        _synthesise_with_retry(text, cache_path)
+        paths.append(cache_path)
+
+    return paths
+
+
+def _synthesise_with_retry(text: str, output_path: Path) -> None:
+    client = _get_client()
+    last_error: Exception | None = None
+
+    for _, wait in enumerate([0] + _RETRY_WAITS):
+        if wait:
+            time.sleep(wait)
+        try:
+            audio = client.text_to_speech.convert(
+                voice_id=_VOICE_ID,
+                text=text,
+                model_id=_TTS_MODEL,
+                output_format="mp3_44100_128",
+            )
+            output_path.write_bytes(b"".join(audio))
+            return
+        except ApiError as e:
+            if _is_quota_exceeded(e):
+                raise QuotaExceeded(str(e)) from e
+            last_error = TTSFailed(str(e))
+        except (ConnectionError, TimeoutError) as e:
+            last_error = TTSFailed(str(e))
+
+    raise TTSFailed("TTS failed after 4 attempts") from last_error

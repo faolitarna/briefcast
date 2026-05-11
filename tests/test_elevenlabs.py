@@ -1,0 +1,197 @@
+"""Tests for briefcast/tools/elevenlabs.py — synthesise() function.
+
+All tests mock the ElevenLabs client; no real API calls are made.
+"""
+
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from briefcast.errors import QuotaExceeded, TTSFailed
+from briefcast.models import Chapter
+
+PATCH_CLIENT = "briefcast.tools.elevenlabs._get_client"
+
+
+def _make_chapter(
+    title: str = "Use the 5-minute rule",
+    script: str = "Commit to just five minutes of a task to beat procrastination.",
+) -> Chapter:
+    return Chapter(title=title, script=script, quotes=[], reasoning="")
+
+
+def _make_client(audio_bytes: bytes = b"MP3DATA") -> MagicMock:
+    """Build a mock ElevenLabs client whose TTS convert() returns audio bytes."""
+    client = MagicMock()
+    client.text_to_speech.convert.return_value = iter([audio_bytes])
+    return client
+
+
+# ---------------------------------------------------------------------------
+# Happy path
+# ---------------------------------------------------------------------------
+
+
+def test_synthesise_returns_one_path_per_chapter(tmp_path):
+    """synthesise() returns a list with one Path per chapter, in order."""
+    from briefcast.tools.elevenlabs import synthesise
+
+    chapters = [_make_chapter(title="Alpha"), _make_chapter(title="Beta")]
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        paths = synthesise(chapters, tmp_path)
+
+    assert len(paths) == 2
+    assert paths[0] == tmp_path / "ch_0.mp3"
+    assert paths[1] == tmp_path / "ch_1.mp3"
+
+
+def test_synthesise_writes_audio_bytes_to_file(tmp_path):
+    """The bytes returned by the ElevenLabs client are written to ch_N.mp3."""
+    from briefcast.tools.elevenlabs import synthesise
+
+    client = _make_client(audio_bytes=b"FAKEMP3")
+
+    with patch(PATCH_CLIENT, return_value=client):
+        paths = synthesise([_make_chapter()], tmp_path)
+
+    assert paths[0].read_bytes() == b"FAKEMP3"
+
+
+def test_synthesise_tts_text_combines_title_and_script(tmp_path):
+    """TTS text is '{title}\\n\\n{script}' — title spoken before script content."""
+    from briefcast.tools.elevenlabs import synthesise
+
+    chapter = _make_chapter(title="My Title", script="My script body.")
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise([chapter], tmp_path)
+
+    call_kwargs = client.text_to_speech.convert.call_args
+    text_arg = call_kwargs.kwargs.get("text") or call_kwargs.args[0]
+    assert text_arg == "My Title\n\nMy script body."
+
+
+def test_synthesise_uses_correct_voice_and_model(tmp_path):
+    """Voice ID and model ID match the configured constants."""
+    from briefcast.tools.elevenlabs import synthesise, _VOICE_ID, _TTS_MODEL
+
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise([_make_chapter()], tmp_path)
+
+    call_kwargs = client.text_to_speech.convert.call_args.kwargs
+    assert call_kwargs["voice_id"] == _VOICE_ID
+    assert call_kwargs["model_id"] == _TTS_MODEL
+
+
+# ---------------------------------------------------------------------------
+# Cache hit
+# ---------------------------------------------------------------------------
+
+
+def test_synthesise_skips_api_when_cache_exists(tmp_path):
+    """If ch_N.mp3 already exists, the ElevenLabs API is not called for that chapter."""
+    from briefcast.tools.elevenlabs import synthesise
+
+    cache_file = tmp_path / "ch_0.mp3"
+    cache_file.write_bytes(b"CACHED")
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        paths = synthesise([_make_chapter()], tmp_path)
+
+    client.text_to_speech.convert.assert_not_called()
+    assert paths[0] == cache_file
+
+
+def test_synthesise_partial_cache_only_calls_api_for_missing(tmp_path):
+    """With 2 chapters where ch_0.mp3 exists, only ch_1 triggers an API call."""
+    from briefcast.tools.elevenlabs import synthesise
+
+    (tmp_path / "ch_0.mp3").write_bytes(b"CACHED")
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise([_make_chapter(title="A"), _make_chapter(title="B")], tmp_path)
+
+    assert client.text_to_speech.convert.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# Char limit validation
+# ---------------------------------------------------------------------------
+
+
+def test_synthesise_raises_tts_failed_when_text_exceeds_2500_chars(tmp_path):
+    """If title + script > 2500 chars, TTSFailed raised before any API call.
+
+    This indicates a bug in prompt design upstream — not a transient error.
+    """
+    from briefcast.tools.elevenlabs import synthesise
+
+    long_script = "x" * 2494  # "Title\n\n" (7 chars) + 2494 = 2501 > 2500
+    chapter = _make_chapter(title="Title", script=long_script)
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        with pytest.raises(TTSFailed, match="2500"):
+            synthesise([chapter], tmp_path)
+
+    client.text_to_speech.convert.assert_not_called()
+
+
+def test_synthesise_allows_text_exactly_2500_chars(tmp_path):
+    """Text of exactly 2500 chars is accepted (boundary is inclusive)."""
+    from briefcast.tools.elevenlabs import synthesise
+
+    # f"{title}\n\n{script}": "T"=1 + "\n\n"=2 + script = 2500 → script = 2497
+    script = "x" * 2497
+    chapter = _make_chapter(title="T", script=script)
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        paths = synthesise([chapter], tmp_path)
+
+    assert len(paths) == 1
+
+
+# ---------------------------------------------------------------------------
+# Retry on transient API error
+# ---------------------------------------------------------------------------
+
+
+def test_synthesise_retries_on_api_error_and_raises_tts_failed(tmp_path):
+    """Transient ApiError causes retries; after 4 attempts total, TTSFailed is raised."""
+    from briefcast.tools.elevenlabs import synthesise
+    from elevenlabs.core import ApiError
+
+    client = MagicMock()
+    client.text_to_speech.convert.side_effect = ApiError(status_code=500, body="server error")
+
+    with patch(PATCH_CLIENT, return_value=client):
+        with patch("briefcast.tools.elevenlabs.time.sleep"):  # skip real waits
+            with pytest.raises(TTSFailed):
+                synthesise([_make_chapter()], tmp_path)
+
+    assert client.text_to_speech.convert.call_count == 4  # 1 + 3 retries
+
+
+def test_synthesise_raises_quota_exceeded_on_quota_error(tmp_path):
+    """A quota_exceeded ApiError raises QuotaExceeded immediately (non-retryable)."""
+    from briefcast.tools.elevenlabs import synthesise
+    from elevenlabs.core import ApiError
+
+    quota_error = ApiError(status_code=401, body={"detail": {"status": "quota_exceeded"}})
+    client = MagicMock()
+    client.text_to_speech.convert.side_effect = quota_error
+
+    with patch(PATCH_CLIENT, return_value=client):
+        with pytest.raises(QuotaExceeded):
+            synthesise([_make_chapter()], tmp_path)
+
+    assert client.text_to_speech.convert.call_count == 1  # no retry
