@@ -3,12 +3,25 @@ from pathlib import Path
 import yt_dlp
 
 
+def _fmt_bytes(n: float) -> str:
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if n < 1024:
+            return f"{n:.1f}{unit}"
+        n /= 1024
+    return f"{n:.1f}TiB"
+
+
 def _progress_hook(d: dict) -> None:
     if d["status"] == "downloading":
-        pct = d.get("_percent_str", "?%").strip()
-        speed = d.get("_speed_str", "?/s").strip()
-        eta = d.get("_eta_str", "?s").strip()
-        print(f"\r[DL] {pct}  {speed}  ETA {eta}   ", end="", flush=True)
+        downloaded = d.get("downloaded_bytes") or 0
+        total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+        speed = d.get("speed") or 0
+        eta = d.get("eta")
+
+        pct = f"{100 * downloaded / total:.1f}%" if total else "?%"
+        spd = f"{_fmt_bytes(speed)}/s" if speed else "?/s"
+        eta_str = f"{int(eta)}s" if eta is not None else "?s"
+        print(f"\r[DL] {pct}  {spd}  ETA {eta_str}   ", end="", flush=True)
     elif d["status"] == "finished":
         print()  # newline after the progress line
 
