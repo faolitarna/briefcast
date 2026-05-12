@@ -137,31 +137,32 @@ def transcribe(audio_path: str | Path) -> dict:
 
 
 def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN") -> list[Path]:
-    """Synthesise each chapter as two MP3s (title then script) with a silence gap between.
+    """Synthesise each chapter to one MP3. Title and script separated by SSML <break>.
 
-    Returns a flat list [ch0_title, ch0_script, ch1_title, ch1_script, ...].
-    concat_to_m4a inserts 1.5s silence between every item, so title→script and
-    script→next-title both get the same gap — no changes needed in ffmpeg layer.
+    ElevenLabs charges by spoken characters — SSML tags don't count toward quota.
     """
     voice_id = _resolve_voice_id(lang)
     work_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     lang_lower = lang.lower()
     for i, chapter in enumerate(chapters):
-        for part, text in (("t", chapter.title), ("s", chapter.script)):
-            cache_path = work_dir / f"ch_{i}{part}_{lang_lower}.mp3"
-            if cache_path.exists():
-                print(f"[TTS] {cache_path.name}: cache hit, skipping")
-                paths.append(cache_path)
-                continue
-            if len(text) > _MAX_TTS_CHARS:
-                raise TTSFailed(
-                    f"Chapter {i} {part} is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
-                )
-            print(f"[TTS] {cache_path.name}: synthesising {len(text)} chars")
-            _call_tts(text, cache_path, voice_id)
-            print(f"[TTS] {cache_path.name}: done")
+        cache_path = work_dir / f"ch_{i}_{lang_lower}.mp3"
+        if cache_path.exists():
+            print(f"[TTS] {cache_path.name}: cache hit, skipping")
             paths.append(cache_path)
+            continue
+
+        spoken_chars = len(chapter.title) + len(chapter.script)
+        if spoken_chars > _MAX_TTS_CHARS:
+            raise TTSFailed(
+                f"Chapter {i} is {spoken_chars} spoken chars, exceeds {_MAX_TTS_CHARS} limit"
+            )
+
+        text = f'<speak>{chapter.title}<break time="1.5s"/>{chapter.script}</speak>'
+        print(f"[TTS] {cache_path.name}: synthesising {spoken_chars} chars — \"{chapter.title}\"")
+        _call_tts(text, cache_path, voice_id)
+        print(f"[TTS] {cache_path.name}: done")
+        paths.append(cache_path)
 
     return paths
 
