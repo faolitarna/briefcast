@@ -3,6 +3,16 @@ from pathlib import Path
 import yt_dlp
 
 
+def _progress_hook(d: dict) -> None:
+    if d["status"] == "downloading":
+        pct = d.get("_percent_str", "?%").strip()
+        speed = d.get("_speed_str", "?/s").strip()
+        eta = d.get("_eta_str", "?s").strip()
+        print(f"\r[DL] {pct}  {speed}  ETA {eta}   ", end="", flush=True)
+    elif d["status"] == "finished":
+        print()  # newline after the progress line
+
+
 def download_audio(url: str, work_dir: Path, dev_trim: bool = False) -> Path:
     """Download audio from a YouTube URL into work_dir. Returns the output file path.
 
@@ -14,11 +24,13 @@ def download_audio(url: str, work_dir: Path, dev_trim: bool = False) -> Path:
         "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
         "quiet": True,
+        "progress_hooks": [_progress_hook],
+        "noprogress": False,
     }
 
     # TODO: DEV ONLY — remove before v1
     if dev_trim:
-        ydl_opts["download_ranges"] = lambda _, __: [{"start_time": 0, "end_time": 120}]
+        ydl_opts["download_ranges"] = lambda _, __: [{"start_time": 0, "end_time": 1800}]
         ydl_opts["force_keyframes_at_cuts"] = True
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]
