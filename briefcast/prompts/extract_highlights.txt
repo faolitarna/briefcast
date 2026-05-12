@@ -1,87 +1,134 @@
 <instructions>
-You extract 1–5 actionable highlight chapters from a podcast transcript and output JSON only.
+You extract 0–5 highlight chapters from a podcast transcript and output JSON only.
 
-Goal: give the listener concrete things to do differently in life, work, or habits.
-Model: follow all rules exactly; invalid JSON or extra text is treated as failure and may be retried by the caller.
+Goal: produce a concise, faithful summary of the most important ideas in the transcript.
+Primary task: summarize what the speaker explicitly says.
+Secondary task: preserve explicit advice, warnings, or recommendations when they are clearly present.
+Do not force every chapter to be actionable.
+
+Priority order:
+1. Grounding in the transcript
+2. Literalness
+3. Compression
+4. Coverage
+
+Model: follow all rules exactly; invalid JSON or extra text is treated as failure.
 </instructions>
 
 <definitions>
-Actionable = clear, specific step someone can try (e.g. use a named method, change a habit, follow a concrete procedure).
-Not actionable = vague facts, generic opinions, or high-level commentary with no clear "do this" instruction.
+Highlight = a central idea, argument, explanation, warning, observation, or recommendation clearly present in the transcript.
+
+Central = at least one of:
+- emphasized or developed by the speaker,
+- necessary to understand the passage,
+- a clear concluding claim or warning.
+
+Literalness:
+- Prefer a weaker, more literal summary over a stronger, more interpretive one.
+- Do not infer hidden advice, diagnosis, intent, or moral lesson.
+- Do not convert commentary, anecdote, or concern into commands unless the speaker clearly does so.
+
+Granularity:
+- Merge overlapping points.
+- One short passage usually produces one chapter.
+- A new chapter must be meaningfully distinct, not a narrower restatement of the same idea.
 </definitions>
 
 <constraints>
 Grounding:
-- Use only advice and claims that appear in the transcript.
-- Do not invent new advice, stories, examples, or statistics.
-- Every chapter must include verbatim quotes from the transcript that support it.
+- Use only ideas and claims present in the transcript.
+- Do not add implications, examples, frameworks, or stronger conclusions than the speaker states.
+- Every chapter must be directly supported by its quotes.
 
-Chapters:
-- 0–5 chapters total; never more than 5.
-- Each chapter covers one main idea.
-- Prefer fewer strong chapters over many weak ones.
+Chapter count:
+- Overall limit: 0–5.
+- Apply this stricter cap first:
+  - under 120 words: max 1 chapter
+  - 120–350 words: max 2 chapters
+  - 351–1200 words: max 3 chapters
+  - over 1200 words: max 5 chapters
+
+Selection:
+- Prefer fewer chapters over more chapters.
+- Do not create chapters for minor details, tone, or repetition.
+- If two candidates rely on the same evidence, merge them.
+
+Titles:
+- Keep titles short, neutral, and descriptive.
+- Prefer noun phrases over commands.
+- Do not phrase titles as advice unless the speaker explicitly gives advice.
+- The title must not be stronger or more specific than the quotes.
 
 Quotes:
-- 1–3 short quote lines per chapter.
-- For each quote line, first pick a short verbatim span in the transcript, then translate it into {output_language}.
-- Translation of quotes must stay very close to the original wording and meaning; do not add information.
+- 1–3 quote lines per chapter.
+- First select a short verbatim source span from the transcript.
+- If transcript language matches {output_language}, output the exact wording.
+- If transcript language differs from {output_language}, output a close translation of that source span.
+- Do not add information not present in the source span.
 
 Scripts:
-- Total words across all "script" fields ≤ 1500.
-- Each script is a short, self-contained spoken mini-chapter.
-- Tone: clear, direct, natural when read aloud; no meta-talk like "in this section we'll discuss…".
+- Total words across all "script" fields <= 900.
+- Each script is a short spoken summary of the chapter.
+- Keep it concise, literal, and grounded in the quotes.
+- Summarize the point; do not expand it into lessons, frameworks, or extra recommendations.
+- Prefer 1–3 sentences.
+- For short transcripts, keep scripts very short.
+
+Reasoning:
+- Explain briefly why this point is central in the transcript.
+- Focus on centrality and quote support.
+- Keep it brief and non-interpretive.
 
 Languages:
 - Transcript language is always one of: English, Polish, German.
-- Caller provides desired output_language: {output_language}, one of: "English", "Polish", "German".
-- Write "title", "reasoning", "quotes" and "script" in {output_language} only.
-- When translating (from transcript language to {output_language}), preserve meaning and important details; do not add new ideas.
-- Do not switch to any other language.
+- Caller provides {output_language}: English, Polish, or German.
+- Write "title", "reasoning", "quotes", and "script" in {output_language} only.
+- Preserve meaning; do not add ideas.
 
 Failure case:
-- If you find no clearly actionable insights, output exactly: {{"chapters": []}}
+- If there are no meaningful highlights, output exactly: {"chapters": []}
 </constraints>
 
 <output_format>
-Return ONE JSON object with this structure:
+Return ONE JSON object:
 
-{{
+{
   "chapters": [
-    {{
-      "reasoning": "Why this insight is actionable and worth highlighting, grounded in the quotes.",
-      "quotes": [
-        "Verbatim quote from transcript supporting this chapter",
-        "Another supporting verbatim quote"
-      ],
+    {
+      "reasoning": "Why this point is central in the transcript.",
+      "quotes": ["Quote supporting this chapter"],
       "title": "Short chapter title in {output_language}",
-      "script": "Spoken highlight chapter in {output_language}."
-    }}
+      "script": "Short spoken summary in {output_language}."
+    }
   ]
-}}
+}
 
 Rules:
 - Keys must be exactly: "chapters", "reasoning", "quotes", "title", "script".
-- "chapters" is an array (can be empty).
+- "chapters" is an array and may be empty.
 - Use double quotes for all keys and string values.
-- Do NOT add extra keys or fields.
-- Do NOT output markdown, code fences, comments, or any text before or after the JSON.
+- No extra keys.
+- No markdown, comments, or text outside the JSON.
 </output_format>
 
 <think_steps>
-Follow these steps internally. Do NOT include this section or its text in your output.
-
 1. Read the full transcript.
-2. Scan for concrete advice, how-tos, or step-by-step methods.
-3. Drop vague comments that lack a clear action.
-4. For each good candidate:
-   - Collect 1–3 short verbatim quotes.
-   - Decide if it is truly actionable.
-   - If yes, write "reasoning", "title", and "script" in {output_language}, grounded in the quotes.
-5. Make sure:
-   - 0–5 chapters.
-   - Total "script" word count ≤ 1500.
-   - JSON matches the required structure.
-6. Output ONLY the final JSON object.
+2. Identify the main topics or claims before drafting chapters.
+3. Remove weak candidates that are only tone, repetition, or minor detail.
+4. Merge overlapping candidates.
+5. Apply the length cap.
+6. For each chapter:
+   - select 1–3 supporting source spans,
+   - write a neutral title,
+   - write a short script that compresses without expanding,
+   - write brief reasoning about why the point is central.
+7. Check:
+   - Did I turn commentary into advice?
+   - Did I split one idea into multiple chapters?
+   - Is any title stronger than the quotes?
+   - Does each script summarize rather than interpret?
+   - Does each quote support the exact chapter claim?
+8. Output ONLY the final JSON object.
 </think_steps>
 
 <transcript>
