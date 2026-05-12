@@ -20,3 +20,7 @@ class TTSFailed(Exception):
 
 class AssembleFailed(Exception):
     """ffmpeg encoding error — non-retryable."""
+
+
+class UnsupportedLanguage(ValueError):
+    """Input podcast language not in supported set (EN/PL/DE) — non-retryable."""
