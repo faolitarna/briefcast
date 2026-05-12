@@ -166,7 +166,7 @@ def test_dev_trim_adds_range_and_keyframe_options(tmp_path, make_ydl_context):
     opts = captured_opts[0]
     assert "download_ranges" in opts
     assert callable(opts["download_ranges"])
-    assert opts["force_keyframes_at_cuts"] is True
+    assert "force_keyframes_at_cuts" not in opts
 
 
 def test_dev_trim_not_set_by_default(tmp_path, make_ydl_context):
