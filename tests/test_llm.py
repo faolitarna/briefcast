@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from briefcast.errors import LLMFailed
-from briefcast.tools.llm import _DEFAULT_MODEL, _RETRY_WAITS, call_llm
+from briefcast.tools.llm import _DEFAULT_MODEL, _REASONING_EFFORT, _RETRY_WAITS, call_llm
 
 
 # ---------------------------------------------------------------------------
@@ -26,14 +26,17 @@ def _make_response(content: str) -> MagicMock:
 # Success path
 # ---------------------------------------------------------------------------
 
-def test_call_llm_returns_content_on_first_attempt():
+def test_call_llm_returns_content_on_first_attempt(monkeypatch):
+    monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hello"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
         mock_completion.return_value = _make_response("world")
         result = call_llm(messages)
 
     assert result == "world"
-    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages)
+    mock_completion.assert_called_once_with(
+        model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT
+    )
 
 
 def test_call_llm_returns_empty_string_as_is():
@@ -69,7 +72,7 @@ def test_call_llm_uses_explicit_model_argument(monkeypatch):
         call_llm(messages, model="anthropic/claude-3-haiku")
 
     mock_completion.assert_called_once_with(
-        model="anthropic/claude-3-haiku", messages=messages
+        model="anthropic/claude-3-haiku", messages=messages, reasoning_effort=_REASONING_EFFORT
     )
 
 
@@ -81,7 +84,7 @@ def test_call_llm_uses_env_var_when_no_argument(monkeypatch):
         call_llm(messages)
 
     mock_completion.assert_called_once_with(
-        model="openai/gpt-4o-mini", messages=messages
+        model="openai/gpt-4o-mini", messages=messages, reasoning_effort=_REASONING_EFFORT
     )
 
 
@@ -92,7 +95,9 @@ def test_call_llm_falls_back_to_default_when_no_env_or_argument(monkeypatch):
         mock_completion.return_value = _make_response("ok")
         call_llm(messages)
 
-    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages)
+    mock_completion.assert_called_once_with(
+        model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT
+    )
 
 
 def test_explicit_model_overrides_env_var(monkeypatch):
@@ -103,7 +108,7 @@ def test_explicit_model_overrides_env_var(monkeypatch):
         call_llm(messages, model="anthropic/claude-3-haiku")
 
     mock_completion.assert_called_once_with(
-        model="anthropic/claude-3-haiku", messages=messages
+        model="anthropic/claude-3-haiku", messages=messages, reasoning_effort=_REASONING_EFFORT
     )
 
 
@@ -209,3 +214,13 @@ def test_call_llm_failed_message_includes_underlying_error(monkeypatch):
     ):
         with pytest.raises(LLMFailed, match="upstream 503"):
             call_llm(messages)
+
+
+def test_call_llm_passes_reasoning_effort(monkeypatch):
+    """reasoning_effort constant is forwarded to litellm.completion()."""
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    messages = [{"role": "user", "content": "hi"}]
+    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
+        mock_completion.return_value = _make_response("ok")
+        call_llm(messages)
+    assert mock_completion.call_args.kwargs["reasoning_effort"] == _REASONING_EFFORT

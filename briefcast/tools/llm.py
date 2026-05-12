@@ -7,7 +7,8 @@ from briefcast.errors import LLMFailed
 
 _RETRY_WAITS = [5, 15, 30]  # seconds between attempts; max 4 attempts, ~50s total
 
-_DEFAULT_MODEL = "openai/gpt-5.4-mini"
+_DEFAULT_MODEL = "openai/responses/gpt-5.4-mini"
+_REASONING_EFFORT = "medium"
 
 
 def call_llm(messages: list[dict], model: str | None = None) -> str:
@@ -30,7 +31,11 @@ def call_llm(messages: list[dict], model: str | None = None) -> str:
         if wait:
             time.sleep(wait)
         try:
-            response = litellm.completion(model=resolved_model, messages=messages)
+            response = litellm.completion(
+                model=resolved_model,
+                messages=messages,
+                reasoning_effort=_REASONING_EFFORT,
+            )
             return response.choices[0].message.content or ""
         except Exception as e:  # noqa: BLE001 — LiteLLM raises provider-specific types with no common base
             last_error = e
