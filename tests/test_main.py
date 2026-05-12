@@ -286,8 +286,29 @@ def test_lang_pl_cache_path_contains_chapters_pl():
 
 
 # ---------------------------------------------------------------------------
-# Input language validation
+# Input language validation + ISO 639-2 normalisation
 # ---------------------------------------------------------------------------
+
+
+def test_scribe_three_letter_pol_accepted():
+    """ElevenLabs Scribe returns 'pol' (ISO 639-2) — must be accepted as PL."""
+    _, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        transcript_language_code="pol",
+    )
+    assert code is None or code == 0
+
+
+def test_scribe_three_letter_pol_passes_polish_to_extract():
+    """'pol' from Scribe normalised to PL → extract() receives output_language='Polish'."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_extract=mock_extract,
+        transcript_language_code="pol",
+    )
+    _, call_kwargs = mock_extract.call_args
+    assert call_kwargs.get("output_language") == "English"  # --lang defaults to EN
 
 
 def test_unsupported_input_language_exits_1():

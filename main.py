@@ -18,6 +18,8 @@ DEV_TRIM = True
 
 _SUPPORTED_LANGS = {"EN", "PL", "DE"}
 _LANG_NAMES = {"EN": "English", "PL": "Polish", "DE": "German"}
+# ElevenLabs Scribe returns ISO 639-2 three-letter codes; normalise to two-letter.
+_ISO3_TO_LANG = {"ENG": "EN", "POL": "PL", "DEU": "DE"}
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=True)
@@ -49,11 +51,12 @@ if __name__ == "__main__":
     word_count = sum(
         1 for w in transcript.get("words", []) if w.get("type") == "word"
     )
-    input_lang = transcript.get("language_code", "").upper()
+    raw_lang = transcript.get("language_code", "").upper()
+    input_lang = _ISO3_TO_LANG.get(raw_lang, raw_lang)  # "pol" → "PL", "en" → "EN"
     print(f"Done — language: {transcript.get('language_code')}, words: {word_count}")
 
     if input_lang not in _SUPPORTED_LANGS:
-        print(f"Unsupported input language: '{input_lang}'. Supported: EN, PL, DE")
+        print(f"Unsupported input language: '{raw_lang}'. Supported: EN, PL, DE")
         sys.exit(1)
 
     print("Extracting highlights...")
