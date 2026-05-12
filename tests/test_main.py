@@ -300,7 +300,7 @@ def test_scribe_three_letter_pol_accepted():
 
 
 def test_scribe_three_letter_pol_passes_polish_to_extract():
-    """'pol' from Scribe normalised to PL → extract() receives output_language='Polish'."""
+    """'pol' from Scribe normalised to PL → extract() receives output_language='Polish' (default follows input)."""
     mock_extract = MagicMock(return_value=[_make_chapter()])
     _run_main(
         argv=["https://youtu.be/abc"],
@@ -308,7 +308,7 @@ def test_scribe_three_letter_pol_passes_polish_to_extract():
         transcript_language_code="pol",
     )
     _, call_kwargs = mock_extract.call_args
-    assert call_kwargs.get("output_language") == "English"  # --lang defaults to EN
+    assert call_kwargs.get("output_language") == "Polish"
 
 
 def test_unsupported_input_language_exits_1():

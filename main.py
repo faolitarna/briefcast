@@ -24,7 +24,7 @@ _ISO3_TO_LANG = {"ENG": "EN", "POL": "PL", "DEU": "DE"}
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=True)
     parser.add_argument("url", nargs="?")
-    parser.add_argument("--lang", choices=["EN", "PL", "DE"], default="EN")
+    parser.add_argument("--lang", choices=["EN", "PL", "DE"], default=None)
     args = parser.parse_args()
 
     if not args.url:
@@ -32,7 +32,6 @@ if __name__ == "__main__":
         sys.exit(1)
 
     url = args.url
-    lang = args.lang
 
     if DEV_TRIM:
         print("[DEV] Trimming to 120s — remove DEV_TRIM before v1")
@@ -58,6 +57,8 @@ if __name__ == "__main__":
     if input_lang not in _SUPPORTED_LANGS:
         print(f"Unsupported input language: '{raw_lang}'. Supported: EN, PL, DE")
         sys.exit(1)
+
+    lang = args.lang or input_lang
 
     print("Extracting highlights...")
     try:
