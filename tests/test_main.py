@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed, UnsupportedLanguage
+from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed
 from briefcast.models import Chapter
 
 _MAIN = str(Path(__file__).parent.parent / "main.py")

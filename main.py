@@ -7,7 +7,7 @@ from dotenv import load_dotenv
 
 load_dotenv()  # load .env before any SDK imports read env vars
 
-from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed, UnsupportedLanguage
+from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed
 from briefcast.tools.elevenlabs import synthesise_chapters, transcribe
 from briefcast.tools.extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
