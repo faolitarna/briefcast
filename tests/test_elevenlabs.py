@@ -76,16 +76,16 @@ def test_synthesise_chapters_tts_text_combines_title_and_script(tmp_path):
 
 
 def test_synthesise_chapters_uses_correct_voice_and_model(tmp_path):
-    """Voice ID and model ID match the configured constants."""
-    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_ID, _TTS_MODEL
+    """EN voice ID and model ID match configured constants."""
+    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_IDS, _TTS_MODEL
 
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
-        synthesise_chapters([_make_chapter()], tmp_path)
+        synthesise_chapters([_make_chapter()], tmp_path, lang="EN")
 
     call_kwargs = client.text_to_speech.convert.call_args.kwargs
-    assert call_kwargs["voice_id"] == _VOICE_ID
+    assert call_kwargs["voice_id"] == _VOICE_IDS["EN"]
     assert call_kwargs["model_id"] == _TTS_MODEL
 
 
@@ -208,3 +208,41 @@ def test_synthesise_chapters_raises_quota_exceeded_on_quota_error(tmp_path):
             synthesise_chapters([_make_chapter()], tmp_path)
 
     assert client.text_to_speech.convert.call_count == 1  # no retry
+
+
+def test_synthesise_chapters_uses_en_voice_by_default(tmp_path):
+    """lang='EN' selects the EN fallback voice ID."""
+    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_IDS
+
+    client = _make_client()
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise_chapters([_make_chapter()], tmp_path, lang="EN")
+
+    call_kwargs = client.text_to_speech.convert.call_args.kwargs
+    assert call_kwargs["voice_id"] == _VOICE_IDS["EN"]
+
+
+def test_synthesise_chapters_env_var_overrides_fallback_voice(tmp_path, monkeypatch):
+    """ELEVENLABS_VOICE_PL env var takes precedence over fallback dict."""
+    from briefcast.tools.elevenlabs import synthesise_chapters
+
+    monkeypatch.setenv("ELEVENLABS_VOICE_PL", "custom-pl-voice-id")
+    client = _make_client()
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise_chapters([_make_chapter()], tmp_path, lang="PL")
+
+    call_kwargs = client.text_to_speech.convert.call_args.kwargs
+    assert call_kwargs["voice_id"] == "custom-pl-voice-id"
+
+
+def test_synthesise_chapters_raises_tts_failed_when_no_voice_configured(tmp_path, monkeypatch):
+    """TTSFailed raised (before API call) when no voice ID configured for language."""
+    from briefcast.tools.elevenlabs import synthesise_chapters
+
+    monkeypatch.delenv("ELEVENLABS_VOICE_PL", raising=False)
+    client = _make_client()
+    with patch(PATCH_CLIENT, return_value=client):
+        with pytest.raises(TTSFailed, match="ELEVENLABS_VOICE_PL"):
+            synthesise_chapters([_make_chapter()], tmp_path, lang="PL")
+
+    client.text_to_speech.convert.assert_not_called()
