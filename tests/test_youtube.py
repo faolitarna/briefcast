@@ -148,8 +148,30 @@ def test_creates_work_dir_if_missing(tmp_path, make_ydl_context):
     assert new_dir.is_dir()
 
 
-def test_dev_trim_adds_range_and_keyframe_options(tmp_path, make_ydl_context):
-    """When dev_trim=True, ydl_opts must include download_ranges and force_keyframes_at_cuts."""
+def test_dev_trim_calls_trim_local_after_download(tmp_path, make_ydl_context):
+    """dev_trim=True calls _trim_local on the downloaded file and returns its result."""
+    from unittest.mock import patch as _patch
+    from briefcast.tools.youtube import _DEV_TRIM_SECONDS
+
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
+    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
+    trimmed_path = tmp_path / "My Video.trim450.webm"
+
+    with (
+        patch(PATCH_TARGET, return_value=ctx),
+        _patch("briefcast.tools.youtube._trim_local", return_value=trimmed_path) as mock_trim,
+    ):
+        result = download_audio(FAKE_URL, work_dir=tmp_path, dev_trim=True)
+
+    mock_trim.assert_called_once_with(expected_path, _DEV_TRIM_SECONDS)
+    assert result == trimmed_path
+
+
+def test_dev_trim_does_not_use_download_ranges(tmp_path, make_ydl_context):
+    """dev_trim=True must NOT add download_ranges to ydl_opts — trimming is local."""
+    from unittest.mock import patch as _patch
+
     expected_path = tmp_path / "My Video.webm"
     ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
@@ -160,30 +182,28 @@ def test_dev_trim_adds_range_and_keyframe_options(tmp_path, make_ydl_context):
         captured_opts.append(opts)
         return ctx
 
-    with patch(PATCH_TARGET, side_effect=capturing_constructor):
+    with (
+        patch(PATCH_TARGET, side_effect=capturing_constructor),
+        _patch("briefcast.tools.youtube._trim_local", return_value=expected_path),
+    ):
         download_audio(FAKE_URL, work_dir=tmp_path, dev_trim=True)
 
-    opts = captured_opts[0]
-    assert "download_ranges" in opts
-    assert callable(opts["download_ranges"])
-    assert "force_keyframes_at_cuts" not in opts
+    assert "download_ranges" not in captured_opts[0]
+    assert "force_keyframes_at_cuts" not in captured_opts[0]
 
 
 def test_dev_trim_not_set_by_default(tmp_path, make_ydl_context):
-    """Without dev_trim, trim options must be absent from ydl_opts."""
+    """Without dev_trim, _trim_local is never called."""
+    from unittest.mock import patch as _patch
+
     expected_path = tmp_path / "My Video.webm"
     ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
 
-    captured_opts: list[dict] = []
-
-    def capturing_constructor(opts):
-        captured_opts.append(opts)
-        return ctx
-
-    with patch(PATCH_TARGET, side_effect=capturing_constructor):
+    with (
+        patch(PATCH_TARGET, return_value=ctx),
+        _patch("briefcast.tools.youtube._trim_local") as mock_trim,
+    ):
         download_audio(FAKE_URL, work_dir=tmp_path)
 
-    opts = captured_opts[0]
-    assert "download_ranges" not in opts
-    assert "force_keyframes_at_cuts" not in opts
+    mock_trim.assert_not_called()
