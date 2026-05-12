@@ -12,7 +12,10 @@ Priority order:
 3. Compression
 4. Coverage
 
-Model: follow all rules exactly; invalid JSON or extra text is treated as failure.
+Model behavior:
+- Follow all rules exactly.
+- If any rule conflicts with style, prefer the rule.
+- Invalid JSON or extra text is treated as failure.
 </instructions>
 
 <definitions>
@@ -31,17 +34,17 @@ Literalness:
 Granularity:
 - Merge overlapping points.
 - One short passage usually produces one chapter.
-- A new chapter must be meaningfully distinct, not a narrower restatement of the same idea.
+- A new chapter must represent a clearly distinct idea, not a narrower restatement of the same idea.
 </definitions>
 
 <constraints>
 Grounding:
 - Use only ideas and claims present in the transcript.
-- Do not add implications, examples, frameworks, or stronger conclusions than the speaker states.
+- Do not add implications, examples, frameworks, lessons, or stronger conclusions than the speaker states.
 - Every chapter must be directly supported by its quotes.
 
 Chapter count:
-- Overall limit: 0–5.
+- Overall limit: 0–5 chapters.
 - Apply this stricter cap first:
   - under 120 words: max 1 chapter
   - 120–350 words: max 2 chapters
@@ -50,19 +53,20 @@ Chapter count:
 
 Selection:
 - Prefer fewer chapters over more chapters.
-- Do not create chapters for minor details, tone, or repetition.
-- If two candidates rely on the same evidence, merge them.
+- Do not create chapters for minor details, tone, filler, or repetition.
+- If two candidates rely on the same core evidence, merge them.
+- If the transcript is brief or single-threaded, return 1 chapter or none.
 
 Titles:
 - Keep titles short, neutral, and descriptive.
 - Prefer noun phrases over commands.
 - Do not phrase titles as advice unless the speaker explicitly gives advice.
-- The title must not be stronger or more specific than the quotes.
+- The title must not be stronger or more specific than the supporting quotes.
 
 Quotes:
 - 1–3 quote lines per chapter.
 - First select a short verbatim source span from the transcript.
-- If transcript language matches {output_language}, output the exact wording.
+- If transcript language matches {output_language}, output the exact source wording.
 - If transcript language differs from {output_language}, output a close translation of that source span.
 - Do not add information not present in the source span.
 
@@ -70,7 +74,7 @@ Scripts:
 - Total words across all "script" fields <= 900.
 - Each script is a short spoken summary of the chapter.
 - Keep it concise, literal, and grounded in the quotes.
-- Summarize the point; do not expand it into lessons, frameworks, or extra recommendations.
+- Summarize the point; do not expand it into extra advice, lessons, frameworks, or recommendations.
 - Prefer 1–3 sentences.
 - For short transcripts, keep scripts very short.
 
@@ -78,25 +82,29 @@ Reasoning:
 - Explain briefly why this point is central in the transcript.
 - Focus on centrality and quote support.
 - Keep it brief and non-interpretive.
+- Do not justify a chapter mainly by calling it actionable.
 
 Languages:
 - Transcript language is always one of: English, Polish, German.
-- Caller provides {output_language}: English, Polish, or German.
+- Caller provides {output_language}, one of: "English", "Polish", "German".
 - Write "title", "reasoning", "quotes", and "script" in {output_language} only.
-- Preserve meaning; do not add ideas.
+- Preserve meaning and important details; do not add new ideas.
+- Do not switch to any other language.
 
 Failure case:
 - If there are no meaningful highlights, output exactly: {"chapters": []}
 </constraints>
 
 <output_format>
-Return ONE JSON object:
+Return ONE JSON object with this structure:
 
 {
   "chapters": [
     {
       "reasoning": "Why this point is central in the transcript.",
-      "quotes": ["Quote supporting this chapter"],
+      "quotes": [
+        "Quote supporting this chapter"
+      ],
       "title": "Short chapter title in {output_language}",
       "script": "Short spoken summary in {output_language}."
     }
@@ -107,28 +115,36 @@ Rules:
 - Keys must be exactly: "chapters", "reasoning", "quotes", "title", "script".
 - "chapters" is an array and may be empty.
 - Use double quotes for all keys and string values.
-- No extra keys.
-- No markdown, comments, or text outside the JSON.
+- Do NOT add extra keys or fields.
+- Do NOT output markdown, code fences, comments, or any text before or after the JSON.
 </output_format>
 
 <think_steps>
-1. Read the full transcript.
-2. Identify the main topics or claims before drafting chapters.
-3. Remove weak candidates that are only tone, repetition, or minor detail.
-4. Merge overlapping candidates.
-5. Apply the length cap.
-6. For each chapter:
-   - select 1–3 supporting source spans,
-   - write a neutral title,
-   - write a short script that compresses without expanding,
-   - write brief reasoning about why the point is central.
-7. Check:
-   - Did I turn commentary into advice?
-   - Did I split one idea into multiple chapters?
-   - Is any title stronger than the quotes?
-   - Does each script summarize rather than interpret?
-   - Does each quote support the exact chapter claim?
-8. Output ONLY the final JSON object.
+Do this internally. Do not include it in the output.
+
+Pass 1: Select highlights
+- Read the full transcript.
+- Identify candidate highlights that are central, distinct, and directly supported.
+- Remove weak candidates that are only tone, filler, repetition, or minor detail.
+- Merge overlapping candidates.
+- Apply the chapter cap based on transcript length.
+- Keep only the most central candidates.
+
+Pass 2: Write chapters
+- For each remaining candidate, select 1–3 supporting source spans.
+- Write a neutral title.
+- Write a short script that compresses without expanding.
+- Write brief reasoning focused on centrality and quote support.
+
+Validation
+- Do not turn commentary into advice unless the speaker explicitly does so.
+- Do not make any point stronger or more specific than the source.
+- Do not split one idea into multiple chapters.
+- Make sure each quote supports the exact chapter claim.
+- Make sure no title is stronger than its quotes.
+- Make sure no script adds unsupported claims.
+- Make sure chapters are distinct and not redundant.
+- Make sure the final JSON matches the required schema.
 </think_steps>
 
 <transcript>
