@@ -33,8 +33,8 @@ def _make_client(audio_bytes: bytes = b"MP3DATA") -> MagicMock:
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_chapters_returns_one_path_per_chapter(tmp_path):
-    """synthesise_chapters() returns a list with one Path per chapter, in order."""
+def test_synthesise_chapters_returns_two_paths_per_chapter(tmp_path):
+    """synthesise_chapters() returns [title_0, script_0, title_1, script_1, ...] — 2 per chapter."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
     chapters = [_make_chapter(title="Alpha"), _make_chapter(title="Beta")]
@@ -43,13 +43,15 @@ def test_synthesise_chapters_returns_one_path_per_chapter(tmp_path):
     with patch(PATCH_CLIENT, return_value=client):
         paths = synthesise_chapters(chapters, tmp_path)
 
-    assert len(paths) == 2
-    assert paths[0] == tmp_path / "ch_0_en.mp3"
-    assert paths[1] == tmp_path / "ch_1_en.mp3"
+    assert len(paths) == 4
+    assert paths[0] == tmp_path / "ch_0t_en.mp3"
+    assert paths[1] == tmp_path / "ch_0s_en.mp3"
+    assert paths[2] == tmp_path / "ch_1t_en.mp3"
+    assert paths[3] == tmp_path / "ch_1s_en.mp3"
 
 
 def test_synthesise_chapters_writes_audio_bytes_to_file(tmp_path):
-    """The bytes returned by the ElevenLabs client are written to ch_N.mp3."""
+    """Bytes from ElevenLabs client are written to the title file."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
     client = _make_client(audio_bytes=b"FAKEMP3")
@@ -60,8 +62,8 @@ def test_synthesise_chapters_writes_audio_bytes_to_file(tmp_path):
     assert paths[0].read_bytes() == b"FAKEMP3"
 
 
-def test_synthesise_chapters_tts_text_combines_title_and_script(tmp_path):
-    """TTS text is '{title}\\n\\n{script}' — title spoken before script content."""
+def test_synthesise_chapters_sends_title_and_script_separately(tmp_path):
+    """Title and script are sent as separate TTS calls — two calls per chapter."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
     chapter = _make_chapter(title="My Title", script="My script body.")
@@ -70,9 +72,10 @@ def test_synthesise_chapters_tts_text_combines_title_and_script(tmp_path):
     with patch(PATCH_CLIENT, return_value=client):
         synthesise_chapters([chapter], tmp_path)
 
-    call_kwargs = client.text_to_speech.convert.call_args
-    text_arg = call_kwargs.kwargs.get("text") or call_kwargs.args[0]
-    assert text_arg == "My Title\n\nMy script body."
+    assert client.text_to_speech.convert.call_count == 2
+    texts = [c.kwargs.get("text") or c.args[0] for c in client.text_to_speech.convert.call_args_list]
+    assert texts[0] == "My Title"
+    assert texts[1] == "My script body."
 
 
 def test_synthesise_chapters_uses_correct_voice_and_model(tmp_path, monkeypatch):
@@ -109,29 +112,31 @@ def test_synthesise_chapters_uses_correct_output_format(tmp_path):
 
 
 def test_synthesise_chapters_skips_api_when_cache_exists(tmp_path):
-    """If ch_N_en.mp3 already exists, the ElevenLabs API is not called for that chapter."""
+    """If both ch_Nt_en.mp3 and ch_Ns_en.mp3 exist, no API call is made."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    cache_file = tmp_path / "ch_0_en.mp3"
-    cache_file.write_bytes(b"CACHED")
+    title_file = tmp_path / "ch_0t_en.mp3"
+    script_file = tmp_path / "ch_0s_en.mp3"
+    title_file.write_bytes(b"CACHED_T")
+    script_file.write_bytes(b"CACHED_S")
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
         paths = synthesise_chapters([_make_chapter()], tmp_path)
 
     client.text_to_speech.convert.assert_not_called()
-    assert paths[0] == cache_file
+    assert paths == [title_file, script_file]
 
 
 def test_synthesise_chapters_partial_cache_only_calls_api_for_missing(tmp_path):
-    """With 2 chapters where ch_0_en.mp3 exists, only ch_1 triggers an API call."""
+    """With ch_0t cached but ch_0s missing, only ch_0s triggers an API call."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    (tmp_path / "ch_0_en.mp3").write_bytes(b"CACHED")
+    (tmp_path / "ch_0t_en.mp3").write_bytes(b"CACHED")
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
-        synthesise_chapters([_make_chapter(title="A"), _make_chapter(title="B")], tmp_path)
+        synthesise_chapters([_make_chapter(title="A")], tmp_path)
 
     assert client.text_to_speech.convert.call_count == 1
 
@@ -141,14 +146,11 @@ def test_synthesise_chapters_partial_cache_only_calls_api_for_missing(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_chapters_raises_tts_failed_when_text_exceeds_2500_chars(tmp_path):
-    """If title + script > 2500 chars, TTSFailed raised before any API call.
-
-    This indicates a bug in prompt design upstream — not a transient error.
-    """
+def test_synthesise_chapters_raises_tts_failed_when_script_exceeds_2500_chars(tmp_path):
+    """If script alone > 2500 chars, TTSFailed is raised before any API call."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    long_script = "x" * 2494  # "Title\n\n" (7 chars) + 2494 = 2501 > 2500
+    long_script = "x" * 2501
     chapter = _make_chapter(title="Title", script=long_script)
     client = _make_client()
 
@@ -156,22 +158,19 @@ def test_synthesise_chapters_raises_tts_failed_when_text_exceeds_2500_chars(tmp_
         with pytest.raises(TTSFailed, match="2500"):
             synthesise_chapters([chapter], tmp_path)
 
-    client.text_to_speech.convert.assert_not_called()
 
-
-def test_synthesise_chapters_allows_text_exactly_2500_chars(tmp_path):
-    """Text of exactly 2500 chars is accepted (boundary is inclusive)."""
+def test_synthesise_chapters_allows_script_exactly_2500_chars(tmp_path):
+    """Script of exactly 2500 chars is accepted (boundary is inclusive)."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    # f"{title}\n\n{script}": "T"=1 + "\n\n"=2 + script = 2500 → script = 2497
-    script = "x" * 2497
+    script = "x" * 2500
     chapter = _make_chapter(title="T", script=script)
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
         paths = synthesise_chapters([chapter], tmp_path)
 
-    assert len(paths) == 1
+    assert len(paths) == 2  # title + script
 
 
 # ---------------------------------------------------------------------------

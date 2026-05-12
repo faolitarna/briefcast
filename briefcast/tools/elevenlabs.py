@@ -137,32 +137,31 @@ def transcribe(audio_path: str | Path) -> dict:
 
 
 def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN") -> list[Path]:
-    """Synthesise each chapter to an MP3 file in work_dir.
+    """Synthesise each chapter as two MP3s (title then script) with a silence gap between.
 
-    TTS text = title + newline + script (title spoken before content).
-    Skips chapters whose cache file already exists.
+    Returns a flat list [ch0_title, ch0_script, ch1_title, ch1_script, ...].
+    concat_to_m4a inserts 1.5s silence between every item, so title→script and
+    script→next-title both get the same gap — no changes needed in ffmpeg layer.
     """
     voice_id = _resolve_voice_id(lang)
     work_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
     lang_lower = lang.lower()
     for i, chapter in enumerate(chapters):
-        cache_path = work_dir / f"ch_{i}_{lang_lower}.mp3"
-        if cache_path.exists():
-            print(f"[TTS] ch_{i}_{lang_lower}.mp3: cache hit, skipping")
+        for part, text in (("t", chapter.title), ("s", chapter.script)):
+            cache_path = work_dir / f"ch_{i}{part}_{lang_lower}.mp3"
+            if cache_path.exists():
+                print(f"[TTS] {cache_path.name}: cache hit, skipping")
+                paths.append(cache_path)
+                continue
+            if len(text) > _MAX_TTS_CHARS:
+                raise TTSFailed(
+                    f"Chapter {i} {part} is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
+                )
+            print(f"[TTS] {cache_path.name}: synthesising {len(text)} chars")
+            _call_tts(text, cache_path, voice_id)
+            print(f"[TTS] {cache_path.name}: done")
             paths.append(cache_path)
-            continue
-
-        text = f"{chapter.title}\n\n{chapter.script}"
-        if len(text) > _MAX_TTS_CHARS:
-            raise TTSFailed(
-                f"Chapter {i} text is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
-            )
-
-        print(f"[TTS] ch_{i}_{lang_lower}.mp3: synthesising {len(text)} chars — \"{chapter.title}\"")
-        _call_tts(text, cache_path, voice_id)
-        print(f"[TTS] ch_{i}_{lang_lower}.mp3: done")
-        paths.append(cache_path)
 
     return paths
 
