@@ -145,10 +145,11 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN
     voice_id = _resolve_voice_id(lang)
     work_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
+    lang_lower = lang.lower()
     for i, chapter in enumerate(chapters):
-        cache_path = work_dir / f"ch_{i}.mp3"
+        cache_path = work_dir / f"ch_{i}_{lang_lower}.mp3"
         if cache_path.exists():
-            print(f"[TTS] ch_{i}.mp3: cache hit, skipping")
+            print(f"[TTS] ch_{i}_{lang_lower}.mp3: cache hit, skipping")
             paths.append(cache_path)
             continue
 
@@ -158,9 +159,9 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN
                 f"Chapter {i} text is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
             )
 
-        print(f"[TTS] ch_{i}.mp3: synthesising {len(text)} chars — \"{chapter.title}\"")
+        print(f"[TTS] ch_{i}_{lang_lower}.mp3: synthesising {len(text)} chars — \"{chapter.title}\"")
         _call_tts(text, cache_path, voice_id)
-        print(f"[TTS] ch_{i}.mp3: done")
+        print(f"[TTS] ch_{i}_{lang_lower}.mp3: done")
         paths.append(cache_path)
 
     return paths

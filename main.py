@@ -83,7 +83,7 @@ if __name__ == "__main__":
 
     print("Assembling audio...")
     try:
-        output_path = concat_to_m4a(chapter_paths, work_dir / "output.m4a")
+        output_path = concat_to_m4a(chapter_paths, work_dir / f"output_{lang.lower()}.m4a")
     except AssembleFailed as exc:
         print(f"Assembly failed: {exc}")
         sys.exit(1)
