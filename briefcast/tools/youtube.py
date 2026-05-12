@@ -36,14 +36,13 @@ def download_audio(url: str, work_dir: Path, dev_trim: bool = False) -> Path:
     ydl_opts = {
         "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
-        "quiet": True,
+        "noprogress": True,  # suppress yt-dlp's own bar; our hook handles display
         "progress_hooks": [_progress_hook],
-        "noprogress": False,
     }
 
     # TODO: DEV ONLY — remove before v1
     if dev_trim:
-        ydl_opts["download_ranges"] = lambda _, __: [{"start_time": 0, "end_time": 1800}]
+        ydl_opts["download_ranges"] = lambda _, __: [{"start_time": 0, "end_time": 450}]
         ydl_opts["force_keyframes_at_cuts"] = True
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]
