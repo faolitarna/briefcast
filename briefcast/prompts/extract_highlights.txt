@@ -92,24 +92,24 @@ Languages:
 - Do not switch to any other language.
 
 Failure case:
-- If there are no meaningful highlights, output exactly: {"chapters": []}
+- If there are no meaningful highlights, output exactly: {{"chapters": []}}
 </constraints>
 
 <output_format>
 Return ONE JSON object with this structure:
 
-{
+{{
   "chapters": [
-    {
+    {{
       "reasoning": "Why this point is central in the transcript.",
       "quotes": [
         "Quote supporting this chapter"
       ],
       "title": "Short chapter title in {output_language}",
       "script": "Short spoken summary in {output_language}."
-    }
+    }}
   ]
-}
+}}
 
 Rules:
 - Keys must be exactly: "chapters", "reasoning", "quotes", "title", "script".

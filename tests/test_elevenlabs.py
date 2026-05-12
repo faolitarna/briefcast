@@ -34,7 +34,7 @@ def _make_client(audio_bytes: bytes = b"MP3DATA") -> MagicMock:
 
 
 def test_synthesise_chapters_returns_one_path_per_chapter(tmp_path):
-    """synthesise_chapters() returns a list with one Path per chapter, in order."""
+    """synthesise_chapters() returns one Path per chapter."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
     chapters = [_make_chapter(title="Alpha"), _make_chapter(title="Beta")]
@@ -44,12 +44,12 @@ def test_synthesise_chapters_returns_one_path_per_chapter(tmp_path):
         paths = synthesise_chapters(chapters, tmp_path)
 
     assert len(paths) == 2
-    assert paths[0] == tmp_path / "ch_0.mp3"
-    assert paths[1] == tmp_path / "ch_1.mp3"
+    assert paths[0] == tmp_path / "ch_0_en.mp3"
+    assert paths[1] == tmp_path / "ch_1_en.mp3"
 
 
 def test_synthesise_chapters_writes_audio_bytes_to_file(tmp_path):
-    """The bytes returned by the ElevenLabs client are written to ch_N.mp3."""
+    """Bytes from ElevenLabs client are written to ch_N_lang.mp3."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
     client = _make_client(audio_bytes=b"FAKEMP3")
@@ -60,8 +60,8 @@ def test_synthesise_chapters_writes_audio_bytes_to_file(tmp_path):
     assert paths[0].read_bytes() == b"FAKEMP3"
 
 
-def test_synthesise_chapters_tts_text_combines_title_and_script(tmp_path):
-    """TTS text is '{title}\\n\\n{script}' — title spoken before script content."""
+def test_synthesise_chapters_uses_ssml_break_between_title_and_script(tmp_path):
+    """TTS text wraps title and script in <speak> with a 1.5s <break> between them."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
     chapter = _make_chapter(title="My Title", script="My script body.")
@@ -72,20 +72,21 @@ def test_synthesise_chapters_tts_text_combines_title_and_script(tmp_path):
 
     call_kwargs = client.text_to_speech.convert.call_args
     text_arg = call_kwargs.kwargs.get("text") or call_kwargs.args[0]
-    assert text_arg == "My Title\n\nMy script body."
+    assert text_arg == '<speak>My Title<break time="1.5s"/>My script body.</speak>'
 
 
-def test_synthesise_chapters_uses_correct_voice_and_model(tmp_path):
-    """Voice ID and model ID match the configured constants."""
-    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_ID, _TTS_MODEL
+def test_synthesise_chapters_uses_correct_voice_and_model(tmp_path, monkeypatch):
+    """EN voice ID and model ID match configured constants (env var cleared to test fallback)."""
+    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_IDS, _TTS_MODEL
 
+    monkeypatch.delenv("ELEVENLABS_VOICE_EN", raising=False)
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
-        synthesise_chapters([_make_chapter()], tmp_path)
+        synthesise_chapters([_make_chapter()], tmp_path, lang="EN")
 
     call_kwargs = client.text_to_speech.convert.call_args.kwargs
-    assert call_kwargs["voice_id"] == _VOICE_ID
+    assert call_kwargs["voice_id"] == _VOICE_IDS["EN"]
     assert call_kwargs["model_id"] == _TTS_MODEL
 
 
@@ -108,10 +109,10 @@ def test_synthesise_chapters_uses_correct_output_format(tmp_path):
 
 
 def test_synthesise_chapters_skips_api_when_cache_exists(tmp_path):
-    """If ch_N.mp3 already exists, the ElevenLabs API is not called for that chapter."""
+    """If ch_N_en.mp3 already exists, the ElevenLabs API is not called."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    cache_file = tmp_path / "ch_0.mp3"
+    cache_file = tmp_path / "ch_0_en.mp3"
     cache_file.write_bytes(b"CACHED")
     client = _make_client()
 
@@ -123,10 +124,10 @@ def test_synthesise_chapters_skips_api_when_cache_exists(tmp_path):
 
 
 def test_synthesise_chapters_partial_cache_only_calls_api_for_missing(tmp_path):
-    """With 2 chapters where ch_0.mp3 exists, only ch_1 triggers an API call."""
+    """With 2 chapters where ch_0 cached, only ch_1 triggers an API call."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    (tmp_path / "ch_0.mp3").write_bytes(b"CACHED")
+    (tmp_path / "ch_0_en.mp3").write_bytes(b"CACHED")
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
@@ -140,15 +141,12 @@ def test_synthesise_chapters_partial_cache_only_calls_api_for_missing(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_chapters_raises_tts_failed_when_text_exceeds_2500_chars(tmp_path):
-    """If title + script > 2500 chars, TTSFailed raised before any API call.
-
-    This indicates a bug in prompt design upstream — not a transient error.
-    """
+def test_synthesise_chapters_raises_tts_failed_when_spoken_chars_exceed_2500(tmp_path):
+    """If title + script spoken chars > 2500, TTSFailed raised before any API call."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    long_script = "x" * 2494  # "Title\n\n" (7 chars) + 2494 = 2501 > 2500
-    chapter = _make_chapter(title="Title", script=long_script)
+    # title=5 chars + script=2496 = 2501 spoken chars
+    chapter = _make_chapter(title="Title", script="x" * 2496)
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
@@ -158,13 +156,12 @@ def test_synthesise_chapters_raises_tts_failed_when_text_exceeds_2500_chars(tmp_
     client.text_to_speech.convert.assert_not_called()
 
 
-def test_synthesise_chapters_allows_text_exactly_2500_chars(tmp_path):
-    """Text of exactly 2500 chars is accepted (boundary is inclusive)."""
+def test_synthesise_chapters_allows_spoken_chars_exactly_2500(tmp_path):
+    """title + script = exactly 2500 spoken chars is accepted."""
     from briefcast.tools.elevenlabs import synthesise_chapters
 
-    # f"{title}\n\n{script}": "T"=1 + "\n\n"=2 + script = 2500 → script = 2497
-    script = "x" * 2497
-    chapter = _make_chapter(title="T", script=script)
+    # title=1 + script=2499 = 2500
+    chapter = _make_chapter(title="T", script="x" * 2499)
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
@@ -208,3 +205,42 @@ def test_synthesise_chapters_raises_quota_exceeded_on_quota_error(tmp_path):
             synthesise_chapters([_make_chapter()], tmp_path)
 
     assert client.text_to_speech.convert.call_count == 1  # no retry
+
+
+def test_synthesise_chapters_uses_en_voice_by_default(tmp_path, monkeypatch):
+    """lang='EN' selects the EN fallback voice ID (env var cleared to test fallback)."""
+    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_IDS
+
+    monkeypatch.delenv("ELEVENLABS_VOICE_EN", raising=False)
+    client = _make_client()
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise_chapters([_make_chapter()], tmp_path, lang="EN")
+
+    call_kwargs = client.text_to_speech.convert.call_args.kwargs
+    assert call_kwargs["voice_id"] == _VOICE_IDS["EN"]
+
+
+def test_synthesise_chapters_env_var_overrides_fallback_voice(tmp_path, monkeypatch):
+    """ELEVENLABS_VOICE_PL env var takes precedence over fallback dict."""
+    from briefcast.tools.elevenlabs import synthesise_chapters
+
+    monkeypatch.setenv("ELEVENLABS_VOICE_PL", "custom-pl-voice-id")
+    client = _make_client()
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise_chapters([_make_chapter()], tmp_path, lang="PL")
+
+    call_kwargs = client.text_to_speech.convert.call_args.kwargs
+    assert call_kwargs["voice_id"] == "custom-pl-voice-id"
+
+
+def test_synthesise_chapters_raises_tts_failed_when_no_voice_configured(tmp_path, monkeypatch):
+    """TTSFailed raised (before API call) when no voice ID configured for language."""
+    from briefcast.tools.elevenlabs import synthesise_chapters
+
+    monkeypatch.delenv("ELEVENLABS_VOICE_PL", raising=False)
+    client = _make_client()
+    with patch(PATCH_CLIENT, return_value=client):
+        with pytest.raises(TTSFailed, match="ELEVENLABS_VOICE_PL"):
+            synthesise_chapters([_make_chapter()], tmp_path, lang="PL")
+
+    client.text_to_speech.convert.assert_not_called()

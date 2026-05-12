@@ -1,5 +1,6 @@
 import base64
 import json
+import os
 import time
 from pathlib import Path
 
@@ -15,9 +16,23 @@ _client: ElevenLabs | None = None
 
 _RETRY_WAITS = [5, 15, 30]  # seconds between attempts; max 4 attempts, ~50s total
 
-_VOICE_ID = "Z3R5wn05IrDiVCyEkUrK"
+_VOICE_IDS: dict[str, str] = {
+    "EN": "Z3R5wn05IrDiVCyEkUrK",
+    "PL": "",  # set ELEVENLABS_VOICE_PL env var
+    "DE": "",  # set ELEVENLABS_VOICE_DE env var
+}
 _TTS_MODEL = "eleven_multilingual_v2"
 _MAX_TTS_CHARS = 2500
+
+
+def _resolve_voice_id(lang: str) -> str:
+    voice_id = os.environ.get(f"ELEVENLABS_VOICE_{lang}") or _VOICE_IDS.get(lang, "")
+    if not voice_id:
+        raise TTSFailed(
+            f"No voice ID configured for lang={lang}. "
+            f"Set ELEVENLABS_VOICE_{lang} env var."
+        )
+    return voice_id
 
 
 def _get_client() -> ElevenLabs:
@@ -121,36 +136,38 @@ def transcribe(audio_path: str | Path) -> dict:
     raise TranscriptionFailed(f"Transcription failed after {attempts} attempts: {last_error}") from last_error
 
 
-def synthesise_chapters(chapters: list[Chapter], work_dir: Path) -> list[Path]:
-    """Synthesise each chapter to an MP3 file in work_dir.
+def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN") -> list[Path]:
+    """Synthesise each chapter to one MP3. Title and script separated by SSML <break>.
 
-    TTS text = title + newline + script (title spoken before content).
-    Skips chapters whose cache file already exists.
+    ElevenLabs charges by spoken characters — SSML tags don't count toward quota.
     """
+    voice_id = _resolve_voice_id(lang)
     work_dir.mkdir(parents=True, exist_ok=True)
     paths: list[Path] = []
+    lang_lower = lang.lower()
     for i, chapter in enumerate(chapters):
-        cache_path = work_dir / f"ch_{i}.mp3"
+        cache_path = work_dir / f"ch_{i}_{lang_lower}.mp3"
         if cache_path.exists():
-            print(f"[TTS] ch_{i}.mp3: cache hit, skipping")
+            print(f"[TTS] {cache_path.name}: cache hit, skipping")
             paths.append(cache_path)
             continue
 
-        text = f"{chapter.title}\n\n{chapter.script}"
-        if len(text) > _MAX_TTS_CHARS:
+        spoken_chars = len(chapter.title) + len(chapter.script)
+        if spoken_chars > _MAX_TTS_CHARS:
             raise TTSFailed(
-                f"Chapter {i} text is {len(text)} chars, exceeds {_MAX_TTS_CHARS} limit"
+                f"Chapter {i} is {spoken_chars} spoken chars, exceeds {_MAX_TTS_CHARS} limit"
             )
 
-        print(f"[TTS] ch_{i}.mp3: synthesising {len(text)} chars — \"{chapter.title}\"")
-        _call_tts(text, cache_path)
-        print(f"[TTS] ch_{i}.mp3: done")
+        text = f'<speak>{chapter.title}<break time="1.5s"/>{chapter.script}</speak>'
+        print(f"[TTS] {cache_path.name}: synthesising {spoken_chars} chars — \"{chapter.title}\"")
+        _call_tts(text, cache_path, voice_id)
+        print(f"[TTS] {cache_path.name}: done")
         paths.append(cache_path)
 
     return paths
 
 
-def _call_tts(text: str, output_path: Path) -> None:
+def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
     client = _get_client()
     last_error: Exception | None = None
     attempts = 1 + len(_RETRY_WAITS)
@@ -161,7 +178,7 @@ def _call_tts(text: str, output_path: Path) -> None:
             time.sleep(wait)
         try:
             audio = client.text_to_speech.convert(
-                voice_id=_VOICE_ID,
+                voice_id=voice_id,
                 text=text,
                 model_id=_TTS_MODEL,
                 output_format="mp3_44100_128",

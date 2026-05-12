@@ -39,12 +39,17 @@ def _run_main(
     mock_extract=None,
     mock_synthesise=None,
     mock_assemble=None,
+    transcript_language_code="en",
 ):
     """Execute main.py under __main__ with all external dependencies patched.
 
     Returns (stdout_lines, exit_code) where exit_code is None for a clean exit.
     """
-    transcript_stub = {"text": "some transcript text", "language_code": "en", "words": []}
+    transcript_stub = {
+        "text": "some transcript text",
+        "language_code": transcript_language_code,
+        "words": [],
+    }
 
     dl = mock_download or MagicMock(return_value=Path("/tmp/audio.webm"))
     tr = mock_transcribe or MagicMock(return_value=transcript_stub)
@@ -65,7 +70,7 @@ def _run_main(
         patch("briefcast.tools.elevenlabs.synthesise_chapters", sy),
         patch("briefcast.tools.ffmpeg.concat_to_m4a", asm),
         patch("builtins.print", fake_print),
-        patch("pathlib.Path.mkdir"),  # prevent real tmp/ dir creation in tests
+        patch("pathlib.Path.mkdir"),
     ):
         try:
             runpy.run_path(_MAIN, run_name="__main__")
@@ -225,3 +230,111 @@ def test_successful_run_prints_done_with_output_path():
 def test_successful_run_exits_0():
     _, code = _run_main(argv=["https://youtu.be/abc"])
     assert code is None or code == 0
+
+
+# ---------------------------------------------------------------------------
+# --lang flag — output_language wiring
+# ---------------------------------------------------------------------------
+
+
+def test_lang_defaults_to_en_passes_english_to_extract():
+    """Without --lang, extract() receives output_language='English'."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(argv=["https://youtu.be/abc"], mock_extract=mock_extract)
+    _, call_kwargs = mock_extract.call_args
+    assert call_kwargs.get("output_language") == "English"
+
+
+def test_lang_pl_passes_polish_to_extract():
+    """--lang PL → extract() receives output_language='Polish'."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(argv=["https://youtu.be/abc", "--lang", "PL"], mock_extract=mock_extract)
+    _, call_kwargs = mock_extract.call_args
+    assert call_kwargs.get("output_language") == "Polish"
+
+
+def test_lang_de_passes_german_to_extract():
+    """--lang DE → extract() receives output_language='German'."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(argv=["https://youtu.be/abc", "--lang", "DE"], mock_extract=mock_extract)
+    _, call_kwargs = mock_extract.call_args
+    assert call_kwargs.get("output_language") == "German"
+
+
+def test_lang_pl_passes_lang_to_synthesise_chapters():
+    """--lang PL → synthesise_chapters() receives lang='PL'."""
+    mock_synthesise = MagicMock(return_value=[Path("/tmp/ch_0.mp3")])
+    _run_main(argv=["https://youtu.be/abc", "--lang", "PL"], mock_synthesise=mock_synthesise)
+    _, call_kwargs = mock_synthesise.call_args
+    assert call_kwargs.get("lang") == "PL"
+
+
+def test_lang_en_cache_path_contains_chapters_en():
+    """Default lang=EN → extract() cache path ends in chapters_en.json."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(argv=["https://youtu.be/abc"], mock_extract=mock_extract)
+    positional_args, _ = mock_extract.call_args
+    assert "chapters_en.json" in str(positional_args[1])
+
+
+def test_lang_pl_cache_path_contains_chapters_pl():
+    """--lang PL → extract() cache path ends in chapters_pl.json."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(argv=["https://youtu.be/abc", "--lang", "PL"], mock_extract=mock_extract)
+    positional_args, _ = mock_extract.call_args
+    assert "chapters_pl.json" in str(positional_args[1])
+
+
+# ---------------------------------------------------------------------------
+# Input language validation + ISO 639-2 normalisation
+# ---------------------------------------------------------------------------
+
+
+def test_scribe_three_letter_pol_accepted():
+    """ElevenLabs Scribe returns 'pol' (ISO 639-2) — must be accepted as PL."""
+    _, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        transcript_language_code="pol",
+    )
+    assert code is None or code == 0
+
+
+def test_scribe_three_letter_pol_passes_polish_to_extract():
+    """'pol' from Scribe normalised to PL → extract() receives output_language='Polish' (default follows input)."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_extract=mock_extract,
+        transcript_language_code="pol",
+    )
+    _, call_kwargs = mock_extract.call_args
+    assert call_kwargs.get("output_language") == "Polish"
+
+
+def test_unsupported_input_language_exits_1():
+    """Transcript with unsupported language_code halts pipeline with exit 1."""
+    _, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        transcript_language_code="es",
+    )
+    assert code == 1
+
+
+def test_unsupported_input_language_prints_error():
+    """Unsupported input language prints a message containing the detected code."""
+    lines, _ = _run_main(
+        argv=["https://youtu.be/abc"],
+        transcript_language_code="es",
+    )
+    assert any("ES" in line or "not supported" in line.lower() for line in lines)
+
+
+def test_unsupported_input_language_does_not_call_extract():
+    """Pipeline halts before extract() when input language is unsupported."""
+    mock_extract = MagicMock(return_value=[_make_chapter()])
+    _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_extract=mock_extract,
+        transcript_language_code="es",
+    )
+    mock_extract.assert_not_called()

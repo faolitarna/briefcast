@@ -1,3 +1,4 @@
+import argparse
 import hashlib
 import sys
 from pathlib import Path
@@ -15,15 +16,26 @@ from briefcast.tools.youtube import download_audio
 # DEV ONLY — remove before v1
 DEV_TRIM = True
 
+_SUPPORTED_LANGS = {"EN", "PL", "DE"}
+_LANG_NAMES = {"EN": "English", "PL": "Polish", "DE": "German"}
+# ElevenLabs Scribe returns ISO 639-2 three-letter codes; normalise to two-letter.
+_ISO3_TO_LANG = {"ENG": "EN", "POL": "PL", "DEU": "DE"}
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        print("Usage: python main.py <youtube-url>")
+    parser = argparse.ArgumentParser(add_help=True)
+    parser.add_argument("url", nargs="?")
+    parser.add_argument("--lang", choices=["EN", "PL", "DE"], default=None)
+    args = parser.parse_args()
+
+    if not args.url:
+        print("Usage: python main.py <youtube-url> [--lang EN|PL|DE]")
         sys.exit(1)
+
+    url = args.url
 
     if DEV_TRIM:
         print("[DEV] Trimming to 120s — remove DEV_TRIM before v1")
 
-    url = sys.argv[1]
     url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]
 
     work_dir = Path("tmp") / url_hash
@@ -38,11 +50,23 @@ if __name__ == "__main__":
     word_count = sum(
         1 for w in transcript.get("words", []) if w.get("type") == "word"
     )
+    raw_lang = transcript.get("language_code", "").upper()
+    input_lang = _ISO3_TO_LANG.get(raw_lang, raw_lang)  # "pol" → "PL", "en" → "EN"
     print(f"Done — language: {transcript.get('language_code')}, words: {word_count}")
+
+    if input_lang not in _SUPPORTED_LANGS:
+        print(f"Unsupported input language: '{raw_lang}'. Supported: EN, PL, DE")
+        sys.exit(1)
+
+    lang = args.lang or input_lang
 
     print("Extracting highlights...")
     try:
-        chapters = extract(transcript["text"], work_dir / "chapters.json")
+        chapters = extract(
+            transcript["text"],
+            work_dir / f"chapters_{lang.lower()}.json",
+            output_language=_LANG_NAMES[lang],
+        )
     except NoHighlightsFound as exc:
         print(f"No highlights found: {exc}")
         sys.exit(0)
@@ -52,14 +76,14 @@ if __name__ == "__main__":
 
     print(f"Synthesising {len(chapters)} chapter(s)...")
     try:
-        chapter_paths = synthesise_chapters(chapters, work_dir)
+        chapter_paths = synthesise_chapters(chapters, work_dir, lang=lang)
     except TTSFailed as exc:
         print(f"TTS failed: {exc}")
         sys.exit(1)
 
     print("Assembling audio...")
     try:
-        output_path = concat_to_m4a(chapter_paths, work_dir / "output.m4a")
+        output_path = concat_to_m4a(chapter_paths, work_dir / f"output_{lang.lower()}.m4a")
     except AssembleFailed as exc:
         print(f"Assembly failed: {exc}")
         sys.exit(1)
