@@ -127,11 +127,16 @@ TTS synthesis, ffmpeg assembly, end-to-end orchestration (EN only).
 - **Note:** TTS lives in `elevenlabs.py` (one file per service), not a separate `tts.py`
 - **Demo:** URL → playable .m4a highlight reel (EN only) ✅ verified
 
-### Phase 4: Translation
+### Phase 4: Translation [DONE]
 Conditional translation node, multi-language TTS voice selection.
-- LLM-based translation (skip when input lang = output lang)
-- Select and test ElevenLabs voices for PL and DE
-- **Demo:** URL → .m4a in PL or DE from English source
+- `--lang EN|PL|DE` flag; defaults to detected input language
+- Translation handled via `output_language` param in extraction prompt — no separate translator node needed
+- Per-language voice selection via `ELEVENLABS_VOICE_EN/PL/DE` env vars
+- ISO 639-2 normalisation for ElevenLabs Scribe codes (`pol`→`PL`, etc.)
+- Input language validation — unsupported languages halt before LLM/TTS
+- Per-lang cache isolation (`ch_{i}_{lang}.mp3`, `output_{lang}.m4a`)
+- Title pause via SSML `<break time="1.5s"/>` — one TTS call per chapter
+- **Demo:** URL → .m4a in PL or DE from English source ✅
 
 ### Phase 5: Hardening
 Retry strategy, error taxonomy, quota checks, caching audit, cleanup.
@@ -149,15 +154,15 @@ Retry strategy, error taxonomy, quota checks, caching audit, cleanup.
 
 ## Open Questions
 - ~~Which LLM model will be used for extraction and translation?~~ Resolved: configurable via LLM_MODEL env var, default openai/gpt-5.4-mini with high reasoning
-- Which ElevenLabs voices will be used for each output language (EN / PL / DE)? To be selected and tested before building the TTS node.
+- ~~Which ElevenLabs voices will be used for each output language (EN / PL / DE)?~~ Resolved: configurable via `ELEVENLABS_VOICE_EN/PL/DE` env vars; EN has hardcoded fallback.
 
 ## Success Criteria
 - [ ] A 45-minute English podcast produces a highlight clip in under 10 minutes of processing time *(not verified — DEV_TRIM=True caps input to 120s)*
 - [ ] Output contains 1–5 titled mini-chapters totalling ≤ 10 minutes *(chapters ≤5 and scripts ≤1,500 words enforced; audio duration not capped programmatically)*
 - [ ] All highlights are actionable by the extraction criterion above — no generic summaries *(evidence-first prompt implemented; quality depends on LLM output, not verified at scale)*
-- [ ] Translation node is skipped when input and output language match *(Phase 4 — not started)*
-- [ ] Output audio is correctly synthesised in Polish when Polish is selected *(Phase 4 — not started)*
-- [ ] Output audio is correctly synthesised in German when German is selected *(Phase 4 — not started)*
+- [x] Translation node is skipped when input and output language match *(output_language defaults to detected input lang; extraction prompt handles translation inline)*
+- [ ] Output audio is correctly synthesised in Polish when Polish is selected *(wired; requires ELEVENLABS_VOICE_PL env var — not verified end-to-end at scale)*
+- [ ] Output audio is correctly synthesised in German when German is selected *(wired; requires ELEVENLABS_VOICE_DE env var — not verified end-to-end at scale)*
 - [ ] Retryable errors use exponential backoff; non-retryable errors halt immediately *(LLM, TTS, Transcription have retry [0s,5s,15s,30s]; `DownloadFailed` has no retry yet — Phase 5 gap)*
 - [x] Extractor grounds highlights in transcript quotes (evidence-first prompting)
 - [x] Extractor returns `no_highlights` when zero actionable insights are found
