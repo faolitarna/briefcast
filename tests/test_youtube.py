@@ -15,6 +15,7 @@ import pytest
 from unittest.mock import patch
 
 from briefcast.tools.youtube import download_audio, _find_cached
+from briefcast.errors import InvalidURL, DownloadFailed
 
 
 # ---------------------------------------------------------------------------
@@ -82,6 +83,59 @@ PATCH_TARGET = "briefcast.tools.youtube.yt_dlp.YoutubeDL"
 FAKE_URL = "https://www.youtube.com/watch?v=fake"
 
 
+# --- URL Validation ---
+
+@pytest.mark.parametrize("url", [
+    "https://www.vimeo.com/12345",
+    "https://example.com/video",
+    "not-a-url",
+    "",
+])
+def test_raises_invalid_url_for_non_youtube_domains(tmp_path, url):
+    with pytest.raises(InvalidURL):
+        download_audio(url, work_dir=tmp_path)
+
+
+@pytest.mark.parametrize("url", [
+    "https://www.youtube.com/watch?v=abc123",
+    "https://youtube.com/watch?v=abc123",
+    "https://youtu.be/abc123",
+    "https://m.youtube.com/watch?v=abc123",
+    "https://www.youtube.com/shorts/abc123",
+])
+def test_accepts_valid_youtube_urls(tmp_path, make_ydl_context, url):
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
+    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
+
+    with patch(PATCH_TARGET, return_value=ctx):
+        result = download_audio(url, work_dir=tmp_path)
+
+    assert result == expected_path
+
+
+# --- DownloadFailed errors ---
+
+def test_raises_download_failed_when_metadata_returns_none(tmp_path, make_ydl_context):
+    ctx = make_ydl_context()
+    ctx.extract_info.return_value = None
+
+    with patch(PATCH_TARGET, return_value=ctx):
+        with pytest.raises(DownloadFailed, match="Could not retrieve video info"):
+            download_audio(FAKE_URL, work_dir=tmp_path)
+
+
+def test_raises_download_failed_when_download_returns_none(tmp_path, make_ydl_context):
+    ctx = make_ydl_context(title="My Video")
+    ctx.extract_info.side_effect = [{"title": "My Video"}, None]
+
+    with patch(PATCH_TARGET, return_value=ctx):
+        with pytest.raises(DownloadFailed, match="Download failed"):
+            download_audio(FAKE_URL, work_dir=tmp_path)
+
+
+# --- Cache / download happy paths ---
+
 def test_returns_cached_file_without_downloading(tmp_path, make_ydl_context):
     """If a file with the video title already exists, return it immediately.
 
@@ -113,26 +167,6 @@ def test_downloads_when_cache_miss(tmp_path, make_ydl_context):
     assert result == expected_path
 
 
-def test_raises_value_error_when_metadata_returns_none(tmp_path, make_ydl_context):
-    """If extract_info returns None during the metadata fetch, raise ValueError."""
-    ctx = make_ydl_context()
-    ctx.extract_info.return_value = None
-
-    with patch(PATCH_TARGET, return_value=ctx):
-        with pytest.raises(ValueError, match="Could not retrieve video info"):
-            download_audio(FAKE_URL, work_dir=tmp_path)
-
-
-def test_raises_value_error_when_download_returns_none(tmp_path, make_ydl_context):
-    """If extract_info returns None during the actual download, raise ValueError."""
-    ctx = make_ydl_context(title="My Video")
-    ctx.extract_info.side_effect = [{"title": "My Video"}, None]
-
-    with patch(PATCH_TARGET, return_value=ctx):
-        with pytest.raises(ValueError, match="Download failed"):
-            download_audio(FAKE_URL, work_dir=tmp_path)
-
-
 def test_creates_work_dir_if_missing(tmp_path, make_ydl_context):
     """work_dir is created if it does not exist."""
     new_dir = tmp_path / "deep" / "subdir"
@@ -148,52 +182,55 @@ def test_creates_work_dir_if_missing(tmp_path, make_ydl_context):
     assert new_dir.is_dir()
 
 
-def test_dev_trim_calls_trim_local_after_download(tmp_path, make_ydl_context):
-    """dev_trim=True calls _trim_local on the downloaded file and returns its result."""
+# --- Retry ---
+
+def test_download_retries_on_failure_and_succeeds(tmp_path, make_ydl_context):
+    """yt-dlp fails twice, succeeds on third attempt."""
+    import yt_dlp
+
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
+
+    # Metadata call succeeds, then download fails twice, then succeeds
+    ctx.extract_info.side_effect = [
+        {"title": "My Video"},  # metadata
+        yt_dlp.utils.DownloadError("timeout"),  # download attempt 1
+        yt_dlp.utils.DownloadError("timeout"),  # download attempt 2
+        {"title": "My Video"},  # download attempt 3
+    ]
+
+    with (
+        patch(PATCH_TARGET, return_value=ctx),
+        patch("briefcast.retry.time.sleep"),
+    ):
+        result = download_audio(FAKE_URL, work_dir=tmp_path)
+
+    assert result == expected_path
+
+
+# --- trim_seconds ---
+
+def test_trim_seconds_trims_to_given_duration(tmp_path, make_ydl_context):
+    """trim_seconds=90 calls _trim_local with 90."""
     from unittest.mock import patch as _patch
-    from briefcast.tools.youtube import _DEV_TRIM_SECONDS
 
     expected_path = tmp_path / "My Video.webm"
     ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
-    trimmed_path = tmp_path / "My Video.trim450.webm"
+    trimmed_path = tmp_path / "My Video.trim90.webm"
 
     with (
         patch(PATCH_TARGET, return_value=ctx),
         _patch("briefcast.tools.youtube._trim_local", return_value=trimmed_path) as mock_trim,
     ):
-        result = download_audio(FAKE_URL, work_dir=tmp_path, dev_trim=True)
+        result = download_audio(FAKE_URL, work_dir=tmp_path, trim_seconds=90)
 
-    mock_trim.assert_called_once_with(expected_path, _DEV_TRIM_SECONDS)
+    mock_trim.assert_called_once_with(expected_path, 90)
     assert result == trimmed_path
 
 
-def test_dev_trim_does_not_use_download_ranges(tmp_path, make_ydl_context):
-    """dev_trim=True must NOT add download_ranges to ydl_opts — trimming is local."""
-    from unittest.mock import patch as _patch
-
-    expected_path = tmp_path / "My Video.webm"
-    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
-    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
-
-    captured_opts: list[dict] = []
-
-    def capturing_constructor(opts):
-        captured_opts.append(opts)
-        return ctx
-
-    with (
-        patch(PATCH_TARGET, side_effect=capturing_constructor),
-        _patch("briefcast.tools.youtube._trim_local", return_value=expected_path),
-    ):
-        download_audio(FAKE_URL, work_dir=tmp_path, dev_trim=True)
-
-    assert "download_ranges" not in captured_opts[0]
-    assert "force_keyframes_at_cuts" not in captured_opts[0]
-
-
-def test_dev_trim_not_set_by_default(tmp_path, make_ydl_context):
-    """Without dev_trim, _trim_local is never called."""
+def test_no_trim_by_default(tmp_path, make_ydl_context):
+    """Without trim_seconds, _trim_local is never called."""
     from unittest.mock import patch as _patch
 
     expected_path = tmp_path / "My Video.webm"

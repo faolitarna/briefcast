@@ -1,9 +1,15 @@
+import re
 import subprocess
 from pathlib import Path
 
 import yt_dlp
 
-_DEV_TRIM_SECONDS = 450
+from briefcast.errors import DownloadFailed, InvalidURL
+from briefcast.retry import retry_call
+
+_YOUTUBE_RE = re.compile(
+    r"^https?://(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)/"
+)
 
 
 def _fmt_bytes(n: float) -> str:
@@ -26,11 +32,15 @@ def _progress_hook(d: dict) -> None:
         eta_str = f"{int(eta)}s" if eta is not None else "?s"
         print(f"\r[DL] {pct}  {spd}  ETA {eta_str}   ", end="", flush=True)
     elif d["status"] == "finished":
-        print()  # newline after the progress line
+        print()
+
+
+def _validate_url(url: str) -> None:
+    if not _YOUTUBE_RE.match(url):
+        raise InvalidURL(f"Not a YouTube URL: {url}")
 
 
 def _trim_local(src: Path, duration_s: int) -> Path:
-    """Trim audio file to duration_s seconds via local ffmpeg stream copy (fast)."""
     dest = src.with_stem(src.stem + f".trim{duration_s}")
     if dest.exists():
         return dest
@@ -42,44 +52,46 @@ def _trim_local(src: Path, duration_s: int) -> Path:
     return dest
 
 
-def download_audio(url: str, work_dir: Path, dev_trim: bool = False) -> Path:
-    """Download audio from a YouTube URL into work_dir. Returns the output file path.
-
-    Caches to work_dir — skips download if the file already exists.
-    If dev_trim=True, trims to _DEV_TRIM_SECONDS after download using local ffmpeg
-    stream copy (much faster than yt-dlp's streaming download_ranges approach).
-    """
+def download_audio(url: str, work_dir: Path, trim_seconds: int | None = None) -> Path:
+    _validate_url(url)
     work_dir.mkdir(parents=True, exist_ok=True)
 
     ydl_opts = {
         "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
-        "noprogress": True,  # suppress yt-dlp's own bar; our hook handles display
+        "noprogress": True,
         "progress_hooks": [_progress_hook],
     }
 
-    with yt_dlp.YoutubeDL(ydl_opts) as ydl:  # type: ignore[arg-type]
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
         info = ydl.extract_info(url, download=False)
         if info is None:
-            raise ValueError(f"Could not retrieve video info for: {url}")
+            raise DownloadFailed(f"Could not retrieve video info for: {url}")
 
         title = info.get("title") or ""
         cached = _find_cached(work_dir, title)
         if not cached:
-            info = ydl.extract_info(url, download=True)
+            def _do_download():
+                try:
+                    return ydl.extract_info(url, download=True)
+                except yt_dlp.utils.DownloadError as e:
+                    raise DownloadFailed(str(e)) from e
+
+            def _on_retry(attempt: int, wait: int, error: Exception) -> None:
+                print(f"[DL] retrying in {wait}s (attempt {attempt})...")
+
+            info = retry_call(_do_download, (DownloadFailed,), on_retry=_on_retry)
             if info is None:
-                raise ValueError(f"Download failed for: {url}")
+                raise DownloadFailed(f"Download failed for: {url}")
             cached = Path(ydl.prepare_filename(info))
 
-    # TODO: DEV ONLY — remove before v1
-    if dev_trim:
-        return _trim_local(cached, _DEV_TRIM_SECONDS)
+    if trim_seconds is not None:
+        return _trim_local(cached, trim_seconds)
 
     return cached
 
 
 def _find_cached(work_dir: Path, title: str) -> Path | None:
-    """Return path to cached file matching title stem (any extension), or None."""
     for p in work_dir.iterdir():
         if p.stem == title:
             return p
