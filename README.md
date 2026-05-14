@@ -59,11 +59,28 @@ YouTube URL + --lang
 - [uv](https://docs.astral.sh/uv/)
 - [ffmpeg](https://ffmpeg.org/download.html)
 
-### Install dependencies
+### Install
 
 ```bash
 uv sync
 ```
+
+`uv sync` does three things:
+1. Creates a virtual environment in `.venv/`
+2. Installs runtime dependencies (yt-dlp, ElevenLabs SDK, LiteLLM, etc.)
+3. Installs the `briefcast` package itself — this is what makes `uv run briefcast` work
+
+After this, `uv run <anything>` automatically uses `.venv/` without you having to activate it.
+
+**If you only want to run briefcast** (no tests, no dev tools):
+
+```bash
+uv sync --no-dev
+```
+
+**If you want to develop** (run tests, etc.) — the default `uv sync` already includes dev dependencies like `pytest`.
+
+> **Re-run `uv sync` after:** cloning the repo, pulling changes to `pyproject.toml`, or switching Python versions.
 
 ### Environment Variables
 
