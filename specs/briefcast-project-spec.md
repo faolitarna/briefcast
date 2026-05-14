@@ -147,6 +147,15 @@ Retry strategy, error taxonomy, quota checks, caching audit, cleanup.
 - README + code cleanup
 - **Demo:** Pipeline handles transient failures gracefully
 
+### Phase 6: Long Transcript Support
+Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
+- Current approach sends entire transcript in one LLM call (~24k tokens for 2h)
+- Likely approach: map-reduce chunking — split transcript into segments, extract per chunk, merge/deduplicate
+- Alternative: test single-call quality first, only add chunking if needed
+- Token estimation and cost-awareness before LLM calls
+- **Prerequisite:** Remove DEV_TRIM and verify baseline quality on full-length podcast
+- **Demo:** 2h podcast → quality highlights without context window or quality issues
+
 ## Boundaries
 ✅ Always: Process one URL at a time. Check API quotas before making calls. Run tests before committing.  
 ⚠️ Ask first: Switching to a paid API tier. Adding input sources beyond YouTube. Adding new output languages.  
