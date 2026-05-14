@@ -36,5 +36,4 @@ tmp/
 # Shared dev-agents repo (symlink to ~/Projects/dev-agents — not project-owned)
 .dev-agents
 
-# uv
-uv.lock
+# uv — uv.lock is committed (app, not library — pins exact versions for reproducibility)
