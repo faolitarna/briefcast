@@ -65,12 +65,12 @@ def _run_main(
 
     with (
         patch("sys.argv", ["main.py"] + list(argv)),
-        patch("briefcast.tools.youtube.download_audio", dl),
-        patch("briefcast.tools.elevenlabs.transcribe", tr),
-        patch("briefcast.tools.highlight_extractor.extract", ex),
-        patch("briefcast.tools.elevenlabs.synthesise_chapters", sy),
-        patch("briefcast.tools.ffmpeg.concat_to_m4a", asm),
-        patch("briefcast.tools.elevenlabs.check_quota", mock_check_quota or MagicMock()),
+        patch("briefcast.cli.download_audio", dl),
+        patch("briefcast.cli.transcribe", tr),
+        patch("briefcast.cli.extract", ex),
+        patch("briefcast.cli.synthesise_chapters", sy),
+        patch("briefcast.cli.concat_to_m4a", asm),
+        patch("briefcast.cli.check_quota", mock_check_quota or MagicMock()),
         patch("builtins.print", fake_print),
         patch("pathlib.Path.mkdir"),
     ):
