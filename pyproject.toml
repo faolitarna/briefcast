@@ -19,5 +19,11 @@ dev = [
 [project.scripts]
 briefcast = "briefcast.cli:main"
 
+[tool.uv]
+package = true
+
+[tool.setuptools.packages.find]
+include = ["briefcast*"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
