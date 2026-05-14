@@ -1,7 +1,6 @@
 import base64
 import json
 import os
-import time
 from pathlib import Path
 
 from elevenlabs import ElevenLabs
@@ -11,10 +10,9 @@ from elevenlabs.types.export_options import ExportOptions_SegmentedJson, ExportO
 
 from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
 from briefcast.models import Chapter
+from briefcast.retry import retry_call
 
 _client: ElevenLabs | None = None
-
-_RETRY_WAITS = [5, 15, 30]  # seconds between attempts; max 4 attempts, ~50s total
 
 _VOICE_IDS: dict[str, str] = {
     "EN": "Z3R5wn05IrDiVCyEkUrK",
@@ -101,15 +99,9 @@ def transcribe(audio_path: str | Path) -> dict:
         return data
 
     client = _get_client()
-    last_error: Exception | None = None
-    attempts = 1 + len(_RETRY_WAITS)
 
-    for attempt, wait in enumerate(([0] + _RETRY_WAITS), start=1):
-        if wait:
-            print(f"[Transcribe] retrying in {wait}s (attempt {attempt}/{attempts})...")
-            time.sleep(wait)
+    def _guarded_call():
         try:
-            print(f"[Transcribe] attempt {attempt}/{attempts}: calling Scribe v2...")
             with open(audio_path, "rb") as f:
                 result = client.speech_to_text.convert(
                     file=f,
@@ -118,22 +110,21 @@ def transcribe(audio_path: str | Path) -> dict:
                     diarize=True,
                     additional_formats=[ExportOptions_Srt(), ExportOptions_SegmentedJson()],
                 )
-            data = result.model_dump()
-            cache_path.write_text(json.dumps(data))
-            _extract_additional_formats(data, cache_path)
-            return data
-
+            return result.model_dump()
         except ApiError as e:
             if _is_quota_exceeded(e):
                 raise QuotaExceeded(str(e)) from e
-            print(f"[Transcribe] attempt {attempt}/{attempts} failed: {e.status_code} {e.body}")
-            last_error = TranscriptionFailed(str(e))
-
+            raise TranscriptionFailed(str(e)) from e
         except (ConnectionError, TimeoutError) as e:
-            print(f"[Transcribe] attempt {attempt}/{attempts} failed: {e}")
-            last_error = TranscriptionFailed(str(e))
+            raise TranscriptionFailed(str(e)) from e
 
-    raise TranscriptionFailed(f"Transcription failed after {attempts} attempts: {last_error}") from last_error
+    def _on_retry(attempt: int, wait: int, error: Exception) -> None:
+        print(f"[Transcribe] retrying in {wait}s (attempt {attempt})...")
+
+    data = retry_call(_guarded_call, (TranscriptionFailed,), on_retry=_on_retry)
+    cache_path.write_text(json.dumps(data))
+    _extract_additional_formats(data, cache_path)
+    return data
 
 
 def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN") -> list[Path]:
@@ -169,13 +160,8 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN
 
 def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
     client = _get_client()
-    last_error: Exception | None = None
-    attempts = 1 + len(_RETRY_WAITS)
 
-    for attempt, wait in enumerate(([0] + _RETRY_WAITS), start=1):
-        if wait:
-            print(f"[TTS] retrying in {wait}s (attempt {attempt}/{attempts})...")
-            time.sleep(wait)
+    def _guarded_call():
         try:
             audio = client.text_to_speech.convert(
                 voice_id=voice_id,
@@ -184,14 +170,14 @@ def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
                 output_format="mp3_44100_128",
             )
             output_path.write_bytes(b"".join(audio))
-            return
         except ApiError as e:
             if _is_quota_exceeded(e):
                 raise QuotaExceeded(str(e)) from e
-            print(f"[TTS] attempt {attempt}/{attempts} failed: {e.status_code} {e.body}")
-            last_error = TTSFailed(str(e))
+            raise TTSFailed(str(e)) from e
         except (ConnectionError, TimeoutError) as e:
-            print(f"[TTS] attempt {attempt}/{attempts} failed: {e}")
-            last_error = TTSFailed(str(e))
+            raise TTSFailed(str(e)) from e
 
-    raise TTSFailed(f"TTS failed after {attempts} attempts: {last_error}") from last_error
+    def _on_retry(attempt: int, wait: int, error: Exception) -> None:
+        print(f"[TTS] retrying in {wait}s (attempt {attempt})...")
+
+    retry_call(_guarded_call, (TTSFailed,), on_retry=_on_retry)
