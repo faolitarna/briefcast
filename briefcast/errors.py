@@ -22,12 +22,11 @@ class AssembleFailed(Exception):
     """ffmpeg encoding error — non-retryable."""
 
 
-class UnsupportedLanguage(ValueError):
-    """Input podcast language not in supported set (EN/PL/DE) — non-retryable."""
-
-
 class InvalidURL(ValueError):
-    """Malformed or non-YouTube URL — non-retryable."""
+    """Malformed or non-YouTube URL — non-retryable.
+
+    Subclasses ValueError so callers can catch it as a validation error distinct from I/O failures.
+    """
 
 
 class DownloadFailed(Exception):

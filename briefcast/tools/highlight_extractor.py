@@ -45,16 +45,13 @@ def extract(
     if len(chapters_data) > 5:
         raise LLMFailed(f"LLM returned {len(chapters_data)} chapters, max is 5")
 
-    chapters = [
-        Chapter(
-            title=c["title"],
-            script=c["script"],
-            quotes=c["quotes"],
-            reasoning=c["reasoning"],
-        )
-        for c in chapters_data
-    ]
+    try:
+        chapters = [Chapter.from_dict(c) for c in chapters_data]
+    except KeyError as exc:
+        raise LLMFailed(f"Missing required field in LLM chapter: {exc}") from exc
 
+    # Whitespace split is approximate but sufficient — exact count isn't critical,
+    # just a safety net against the LLM generating walls of text.
     total_words = sum(len(c.script.split()) for c in chapters)
     if total_words > 1500:
         raise LLMFailed(f"Chapter scripts exceed 1500 words: {total_words}")
@@ -83,12 +80,4 @@ def extract(
 
 def _load_cache(path: Path) -> list[Chapter]:
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [
-        Chapter(
-            title=c["title"],
-            script=c["script"],
-            quotes=c["quotes"],
-            reasoning=c["reasoning"],
-        )
-        for c in data
-    ]
+    return [Chapter.from_dict(c) for c in data]

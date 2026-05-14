@@ -5,7 +5,9 @@ import litellm
 from briefcast.errors import LLMFailed
 from briefcast.tools.retry import retry_call
 
+# "responses/" prefix = OpenAI Responses API, which supports reasoning_effort.
 _DEFAULT_MODEL = "openai/responses/gpt-5.4-mini"
+# "medium" balances extraction quality vs token cost; "high" doubles cost for marginal gain.
 _REASONING_EFFORT = "medium"
 
 # Silently drop params unsupported by the resolved model (e.g. reasoning_effort
@@ -29,14 +31,16 @@ def call_llm(messages: list[dict], model: str | None = None) -> str:
     resolved_model = model or os.environ.get("LLM_MODEL") or _DEFAULT_MODEL
 
     def _call():
-        response = litellm.completion(
-            model=resolved_model,
-            messages=messages,
-            reasoning_effort=_REASONING_EFFORT,
-        )
-        return response.choices[0].message.content or ""
+        try:
+            response = litellm.completion(
+                model=resolved_model,
+                messages=messages,
+                reasoning_effort=_REASONING_EFFORT,
+            )
+            return response.choices[0].message.content or ""
+        except LLMFailed:
+            raise
+        except Exception as e:
+            raise LLMFailed(f"LLM call failed: {e}") from e
 
-    try:
-        return retry_call(_call, (Exception,))
-    except Exception as e:
-        raise LLMFailed(f"LLM call failed after 4 attempts: {e}") from e
+    return retry_call(_call, (LLMFailed,))

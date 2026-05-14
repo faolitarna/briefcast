@@ -7,21 +7,30 @@ from dotenv import load_dotenv
 
 load_dotenv()  # load .env before any SDK imports read env vars
 
-from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFailed, NoHighlightsFound, QuotaExceeded, TTSFailed
+from briefcast.errors import (
+    AssembleFailed,
+    DownloadFailed,
+    InvalidURL,
+    LLMFailed,
+    NoHighlightsFound,
+    QuotaExceeded,
+    TranscriptionFailed,
+    TTSFailed,
+)
 from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, transcribe
 from briefcast.tools.highlight_extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.youtube import download_audio
 
-_SUPPORTED_LANGS = {"EN", "PL", "DE"}
 _LANG_NAMES = {"EN": "English", "PL": "Polish", "DE": "German"}
+# ElevenLabs Scribe returns ISO 639-2 codes (e.g. "pol"); pipeline uses 2-letter codes.
 _ISO3_TO_LANG = {"ENG": "EN", "POL": "PL", "DEU": "DE"}
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="briefcast", add_help=True)
     parser.add_argument("url", nargs="?")
-    parser.add_argument("--lang", choices=["EN", "PL", "DE"], default=None)
+    parser.add_argument("--lang", choices=list(_LANG_NAMES), default=None)
     parser.add_argument("--trim", type=int, default=None, metavar="SECONDS", help="Trim input audio to N seconds (for development)")
     args = parser.parse_args()
 
@@ -34,6 +43,7 @@ def main() -> None:
     if args.trim:
         print(f"[DEV] Trimming to {args.trim}s")
 
+    # Hash avoids filesystem-unsafe chars from URLs; 16 hex chars = low collision risk.
     url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]
 
     work_dir = Path("tmp") / url_hash
@@ -51,7 +61,14 @@ def main() -> None:
     print(f"Saved to: {path}")
 
     print("Transcribing...")
-    transcript = transcribe(path)
+    try:
+        transcript = transcribe(path)
+    except TranscriptionFailed as exc:
+        print(f"Transcription failed: {exc}")
+        sys.exit(1)
+    except QuotaExceeded as exc:
+        print(f"Quota exceeded: {exc}")
+        sys.exit(1)
     word_count = sum(
         1 for w in transcript.get("words", []) if w.get("type") == "word"
     )
@@ -59,10 +76,11 @@ def main() -> None:
     input_lang = _ISO3_TO_LANG.get(raw_lang, raw_lang)
     print(f"Done — language: {transcript.get('language_code')}, words: {word_count}")
 
-    if input_lang not in _SUPPORTED_LANGS:
-        print(f"Unsupported input language: '{raw_lang}'. Supported: EN, PL, DE")
+    if input_lang not in _LANG_NAMES:
+        print(f"Unsupported input language: '{raw_lang}'. Supported: {', '.join(_LANG_NAMES)}")
         sys.exit(1)
 
+    # Default output language = detected input language (e.g. Polish podcast → Polish highlights).
     lang = args.lang or input_lang
 
     print("Extracting highlights...")

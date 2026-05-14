@@ -41,6 +41,7 @@ def _validate_url(url: str) -> None:
 
 
 def _trim_local(src: Path, duration_s: int) -> Path:
+    """Trim audio to duration_s using ffmpeg stream-copy (no re-encoding). Cached by filename suffix."""
     dest = src.with_stem(src.stem + f".trim{duration_s}")
     if dest.exists():
         return dest
@@ -53,14 +54,18 @@ def _trim_local(src: Path, duration_s: int) -> Path:
 
 
 def download_audio(url: str, work_dir: Path, trim_seconds: int | None = None) -> Path:
+    """Download audio from a YouTube URL, returning path to the audio file.
+
+    Caches by video title — skips download on re-run. Retries on transient yt-dlp errors.
+    """
     _validate_url(url)
     work_dir.mkdir(parents=True, exist_ok=True)
 
     ydl_opts = {
         "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
-        "noprogress": True,
-        "progress_hooks": [_progress_hook],
+        "noprogress": True,           # suppress yt-dlp's built-in progress bar
+        "progress_hooks": [_progress_hook],  # our own single-line progress
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:

@@ -1,14 +1,15 @@
-"""Tests for briefcast/tools/elevenlabs.py — synthesise_chapters() function.
+"""Tests for briefcast/tools/elevenlabs.py — synthesise_chapters(), transcribe(), check_quota().
 
 All tests mock the ElevenLabs client; no real API calls are made.
 """
 
+import json
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from briefcast.errors import QuotaExceeded, TTSFailed
+from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
 from briefcast.models import Chapter
 
 PATCH_CLIENT = "briefcast.tools.elevenlabs._get_client"
@@ -286,3 +287,98 @@ def test_check_quota_passes_when_exactly_enough(monkeypatch):
 
     with patch(PATCH_CLIENT, return_value=client):
         check_quota(5000)  # should not raise
+
+
+# ---------------------------------------------------------------------------
+# transcribe()
+# ---------------------------------------------------------------------------
+
+
+def _make_transcript_result() -> dict:
+    return {
+        "text": "Hello world",
+        "language_code": "en",
+        "words": [{"text": "Hello", "type": "word"}, {"text": "world", "type": "word"}],
+    }
+
+
+def _make_scribe_response(data: dict) -> MagicMock:
+    response = MagicMock()
+    response.model_dump.return_value = data
+    return response
+
+
+def test_transcribe_returns_cached_data_without_api_call(tmp_path):
+    from briefcast.tools.elevenlabs import transcribe
+
+    audio_file = tmp_path / "audio.webm"
+    audio_file.write_bytes(b"AUDIO")
+    cache_file = audio_file.with_suffix(".transcript.json")
+    cached_data = _make_transcript_result()
+    cache_file.write_text(json.dumps(cached_data))
+
+    client = MagicMock()
+    with patch(PATCH_CLIENT, return_value=client):
+        result = transcribe(audio_file)
+
+    client.speech_to_text.convert.assert_not_called()
+    assert result["text"] == "Hello world"
+
+
+def test_transcribe_calls_api_and_writes_cache(tmp_path):
+    from briefcast.tools.elevenlabs import transcribe
+
+    audio_file = tmp_path / "audio.webm"
+    audio_file.write_bytes(b"AUDIO")
+
+    transcript_data = _make_transcript_result()
+    client = MagicMock()
+    client.speech_to_text.convert.return_value = _make_scribe_response(transcript_data)
+
+    with patch(PATCH_CLIENT, return_value=client):
+        result = transcribe(audio_file)
+
+    assert result == transcript_data
+    cache_file = audio_file.with_suffix(".transcript.json")
+    assert cache_file.exists()
+    assert json.loads(cache_file.read_text()) == transcript_data
+
+
+def test_transcribe_retries_on_transient_api_error(tmp_path):
+    from briefcast.tools.elevenlabs import transcribe
+    from elevenlabs.core import ApiError
+
+    audio_file = tmp_path / "audio.webm"
+    audio_file.write_bytes(b"AUDIO")
+
+    transcript_data = _make_transcript_result()
+    client = MagicMock()
+    client.speech_to_text.convert.side_effect = [
+        ApiError(status_code=500, body="server error"),
+        _make_scribe_response(transcript_data),
+    ]
+
+    with patch(PATCH_CLIENT, return_value=client):
+        with patch("briefcast.tools.retry.time.sleep"):
+            result = transcribe(audio_file)
+
+    assert result == transcript_data
+    assert client.speech_to_text.convert.call_count == 2
+
+
+def test_transcribe_raises_quota_exceeded_immediately(tmp_path):
+    from briefcast.tools.elevenlabs import transcribe
+    from elevenlabs.core import ApiError
+
+    audio_file = tmp_path / "audio.webm"
+    audio_file.write_bytes(b"AUDIO")
+
+    quota_error = ApiError(status_code=401, body={"detail": {"status": "quota_exceeded"}})
+    client = MagicMock()
+    client.speech_to_text.convert.side_effect = quota_error
+
+    with patch(PATCH_CLIENT, return_value=client):
+        with pytest.raises(QuotaExceeded):
+            transcribe(audio_file)
+
+    assert client.speech_to_text.convert.call_count == 1

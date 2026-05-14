@@ -14,3 +14,12 @@ class Chapter:
     script: str
     quotes: list[str]
     reasoning: str
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Chapter":
+        return cls(
+            title=d["title"],
+            script=d["script"],
+            quotes=d["quotes"],
+            reasoning=d["reasoning"],
+        )

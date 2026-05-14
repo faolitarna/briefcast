@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFailed, NoHighlightsFound, QuotaExceeded, TTSFailed
+from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFailed, NoHighlightsFound, QuotaExceeded, TranscriptionFailed, TTSFailed
 from briefcast.models import Chapter
 
 _MAIN = str(Path(__file__).parent.parent / "main.py")
@@ -369,6 +369,25 @@ def test_quota_exceeded_prints_error_and_exits_1():
     lines, code = _run_main(
         argv=["https://youtu.be/abc"],
         mock_check_quota=MagicMock(side_effect=QuotaExceeded("100 available, 500 needed")),
+    )
+    assert code == 1
+    assert any("Quota" in line or "quota" in line for line in lines)
+
+
+def test_transcription_failed_prints_error_and_exits_1():
+    lines, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_transcribe=MagicMock(side_effect=TranscriptionFailed("scribe v2 timeout")),
+    )
+    assert code == 1
+    assert any("Transcription failed" in line for line in lines)
+
+
+def test_transcription_quota_exceeded_prints_error_and_exits_1():
+    """QuotaExceeded raised during transcription (not TTS check) — must be caught."""
+    lines, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_transcribe=MagicMock(side_effect=QuotaExceeded("quota exhausted")),
     )
     assert code == 1
     assert any("Quota" in line or "quota" in line for line in lines)

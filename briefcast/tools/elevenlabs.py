@@ -5,7 +5,6 @@ from pathlib import Path
 
 from elevenlabs import ElevenLabs
 from elevenlabs.core import ApiError
-
 from elevenlabs.types.export_options import ExportOptions_SegmentedJson, ExportOptions_Srt
 
 from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
@@ -14,12 +13,15 @@ from briefcast.tools.retry import retry_call
 
 _client: ElevenLabs | None = None
 
+# EN has a known-good free-tier voice. PL/DE require user to pick a voice via env var
+# because free-tier multilingual voices vary by account.
 _VOICE_IDS: dict[str, str] = {
     "EN": "Z3R5wn05IrDiVCyEkUrK",
     "PL": "",  # set ELEVENLABS_VOICE_PL env var
     "DE": "",  # set ELEVENLABS_VOICE_DE env var
 }
 _TTS_MODEL = "eleven_multilingual_v2"
+# ElevenLabs per-request character limit (spoken text only; SSML tags excluded).
 _MAX_TTS_CHARS = 2500
 
 
@@ -79,7 +81,7 @@ def _extract_additional_formats(data: dict, transcript_path: Path) -> None:
         if fmt.get("is_base_64_encoded"):
             content = base64.b64decode(content).decode()
 
-        if isinstance(content, dict) or isinstance(content, list):
+        if isinstance(content, (dict, list)):
             content = json.dumps(content, ensure_ascii=False, indent=2)
 
         (parent / f"{stem}{ext}").write_text(content)
@@ -122,7 +124,7 @@ def transcribe(audio_path: str | Path) -> dict:
         print(f"[Transcribe] retrying in {wait}s (attempt {attempt})...")
 
     data = retry_call(_guarded_call, (TranscriptionFailed,), on_retry=_on_retry)
-    cache_path.write_text(json.dumps(data))
+    cache_path.write_text(json.dumps(data, ensure_ascii=False))
     _extract_additional_formats(data, cache_path)
     return data
 
@@ -143,6 +145,7 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN
             paths.append(cache_path)
             continue
 
+        # SSML tags don't count toward ElevenLabs' per-request char limit.
         spoken_chars = len(chapter.title) + len(chapter.script)
         if spoken_chars > _MAX_TTS_CHARS:
             raise TTSFailed(
@@ -170,6 +173,7 @@ def check_quota(estimated_chars: int) -> None:
 
 
 def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
+    """Write TTS audio to output_path. Retries transient API errors; raises QuotaExceeded immediately."""
     client = _get_client()
 
     def _guarded_call():
