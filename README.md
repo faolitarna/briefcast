@@ -51,7 +51,7 @@ cp .env.template .env
 ## Usage
 
 ```bash
-uv run python main.py <youtube-url> [--lang EN|PL|DE] [--trim SECONDS]
+uv run briefcast <youtube-url> [--lang EN|PL|DE] [--trim SECONDS]
 ```
 
 ### Language Support
@@ -64,13 +64,13 @@ uv run python main.py <youtube-url> [--lang EN|PL|DE] [--trim SECONDS]
 
 ```bash
 # English podcast, English output (default)
-uv run python main.py "https://www.youtube.com/watch?v=abc123"
+uv run briefcast "https://www.youtube.com/watch?v=abc123"
 
 # English podcast, Polish output
-uv run python main.py "https://www.youtube.com/watch?v=abc123" --lang PL
+uv run briefcast "https://www.youtube.com/watch?v=abc123" --lang PL
 
 # Trim input to 2 minutes (for faster development iteration)
-uv run python main.py "https://www.youtube.com/watch?v=abc123" --trim 120
+uv run briefcast "https://www.youtube.com/watch?v=abc123" --trim 120
 ```
 
 ## Troubleshooting
