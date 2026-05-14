@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed
+from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFailed, NoHighlightsFound, QuotaExceeded, TTSFailed
 from briefcast.models import Chapter
 
 _MAIN = str(Path(__file__).parent.parent / "main.py")
@@ -39,6 +39,7 @@ def _run_main(
     mock_extract=None,
     mock_synthesise=None,
     mock_assemble=None,
+    mock_check_quota=None,
     transcript_language_code="en",
 ):
     """Execute main.py under __main__ with all external dependencies patched.
@@ -69,6 +70,7 @@ def _run_main(
         patch("briefcast.tools.extractor.extract", ex),
         patch("briefcast.tools.elevenlabs.synthesise_chapters", sy),
         patch("briefcast.tools.ffmpeg.concat_to_m4a", asm),
+        patch("briefcast.tools.elevenlabs.check_quota", mock_check_quota or MagicMock()),
         patch("builtins.print", fake_print),
         patch("pathlib.Path.mkdir"),
     ):
@@ -338,3 +340,46 @@ def test_unsupported_input_language_does_not_call_extract():
         transcript_language_code="es",
     )
     mock_extract.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# InvalidURL / DownloadFailed / QuotaExceeded error handling
+# ---------------------------------------------------------------------------
+
+
+def test_invalid_url_prints_error_and_exits_1():
+    lines, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_download=MagicMock(side_effect=InvalidURL("Not a YouTube URL: https://vimeo.com/123")),
+    )
+    assert code == 1
+    assert any("Invalid URL" in line for line in lines)
+
+
+def test_download_failed_prints_error_and_exits_1():
+    lines, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_download=MagicMock(side_effect=DownloadFailed("network timeout")),
+    )
+    assert code == 1
+    assert any("Download failed" in line for line in lines)
+
+
+def test_quota_exceeded_prints_error_and_exits_1():
+    lines, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_check_quota=MagicMock(side_effect=QuotaExceeded("100 available, 500 needed")),
+    )
+    assert code == 1
+    assert any("Quota" in line or "quota" in line for line in lines)
+
+
+def test_quota_check_not_called_when_extraction_fails():
+    """check_quota must not be called if extraction raised (no chapters to sum)."""
+    mock_cq = MagicMock()
+    _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_extract=MagicMock(side_effect=LLMFailed("rate limit")),
+        mock_check_quota=mock_cq,
+    )
+    mock_cq.assert_not_called()

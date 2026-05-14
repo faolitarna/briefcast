@@ -244,3 +244,45 @@ def test_synthesise_chapters_raises_tts_failed_when_no_voice_configured(tmp_path
             synthesise_chapters([_make_chapter()], tmp_path, lang="PL")
 
     client.text_to_speech.convert.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# check_quota
+# ---------------------------------------------------------------------------
+
+
+def test_check_quota_raises_when_insufficient(monkeypatch):
+    from briefcast.tools.elevenlabs import check_quota
+
+    client = MagicMock()
+    client.user.get_subscription.return_value = MagicMock(
+        character_count=9500, character_limit=10000
+    )
+
+    with patch(PATCH_CLIENT, return_value=client):
+        with pytest.raises(QuotaExceeded, match="500.*available.*1000.*needed"):
+            check_quota(1000)
+
+
+def test_check_quota_passes_when_sufficient(monkeypatch):
+    from briefcast.tools.elevenlabs import check_quota
+
+    client = MagicMock()
+    client.user.get_subscription.return_value = MagicMock(
+        character_count=5000, character_limit=10000
+    )
+
+    with patch(PATCH_CLIENT, return_value=client):
+        check_quota(4000)  # should not raise
+
+
+def test_check_quota_passes_when_exactly_enough(monkeypatch):
+    from briefcast.tools.elevenlabs import check_quota
+
+    client = MagicMock()
+    client.user.get_subscription.return_value = MagicMock(
+        character_count=5000, character_limit=10000
+    )
+
+    with patch(PATCH_CLIENT, return_value=client):
+        check_quota(5000)  # should not raise

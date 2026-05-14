@@ -7,8 +7,8 @@ from dotenv import load_dotenv
 
 load_dotenv()  # load .env before any SDK imports read env vars
 
-from briefcast.errors import AssembleFailed, LLMFailed, NoHighlightsFound, TTSFailed
-from briefcast.tools.elevenlabs import synthesise_chapters, transcribe
+from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFailed, NoHighlightsFound, QuotaExceeded, TTSFailed
+from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, transcribe
 from briefcast.tools.extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.youtube import download_audio
@@ -42,7 +42,14 @@ if __name__ == "__main__":
     work_dir.mkdir(parents=True, exist_ok=True)
 
     print(f"Downloading: {url}")
-    path = download_audio(url, work_dir, dev_trim=DEV_TRIM)
+    try:
+        path = download_audio(url, work_dir, dev_trim=DEV_TRIM)
+    except InvalidURL as exc:
+        print(f"Invalid URL: {exc}")
+        sys.exit(1)
+    except DownloadFailed as exc:
+        print(f"Download failed: {exc}")
+        sys.exit(1)
     print(f"Saved to: {path}")
 
     print("Transcribing...")
@@ -72,6 +79,14 @@ if __name__ == "__main__":
         sys.exit(0)
     except LLMFailed as exc:
         print(f"Extraction failed: {exc}")
+        sys.exit(1)
+
+    total_chars = sum(len(c.title) + len(c.script) for c in chapters)
+    print(f"Checking ElevenLabs quota ({total_chars} chars needed)...")
+    try:
+        check_quota(total_chars)
+    except QuotaExceeded as exc:
+        print(f"Quota exceeded: {exc}")
         sys.exit(1)
 
     print(f"Synthesising {len(chapters)} chapter(s)...")

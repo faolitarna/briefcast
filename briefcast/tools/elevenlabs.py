@@ -158,6 +158,17 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN
     return paths
 
 
+def check_quota(estimated_chars: int) -> None:
+    """Raise QuotaExceeded if estimated_chars exceeds remaining ElevenLabs quota."""
+    client = _get_client()
+    sub = client.user.get_subscription()
+    remaining = sub.character_limit - sub.character_count
+    if estimated_chars > remaining:
+        raise QuotaExceeded(
+            f"Insufficient ElevenLabs quota: {remaining} available, {estimated_chars} needed"
+        )
+
+
 def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
     client = _get_client()
 
