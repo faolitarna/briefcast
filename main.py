@@ -13,9 +13,6 @@ from briefcast.tools.extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.youtube import download_audio
 
-# DEV ONLY — remove before v1
-DEV_TRIM = True
-
 _SUPPORTED_LANGS = {"EN", "PL", "DE"}
 _LANG_NAMES = {"EN": "English", "PL": "Polish", "DE": "German"}
 # ElevenLabs Scribe returns ISO 639-2 three-letter codes; normalise to two-letter.
@@ -25,6 +22,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(add_help=True)
     parser.add_argument("url", nargs="?")
     parser.add_argument("--lang", choices=["EN", "PL", "DE"], default=None)
+    parser.add_argument("--trim", type=int, default=None, metavar="SECONDS", help="Trim input audio to N seconds (for development)")
     args = parser.parse_args()
 
     if not args.url:
@@ -33,8 +31,8 @@ if __name__ == "__main__":
 
     url = args.url
 
-    if DEV_TRIM:
-        print("[DEV] Trimming to 120s — remove DEV_TRIM before v1")
+    if args.trim:
+        print(f"[DEV] Trimming to {args.trim}s")
 
     url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]
 
@@ -43,7 +41,7 @@ if __name__ == "__main__":
 
     print(f"Downloading: {url}")
     try:
-        path = download_audio(url, work_dir, dev_trim=DEV_TRIM)
+        path = download_audio(url, work_dir, trim_seconds=args.trim)
     except InvalidURL as exc:
         print(f"Invalid URL: {exc}")
         sys.exit(1)

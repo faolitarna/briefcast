@@ -383,3 +383,30 @@ def test_quota_check_not_called_when_extraction_fails():
         mock_check_quota=mock_cq,
     )
     mock_cq.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# --trim flag — trim_seconds wiring
+# ---------------------------------------------------------------------------
+
+
+def test_trim_flag_passes_trim_seconds_to_download():
+    """--trim 120 → download_audio() receives trim_seconds=120."""
+    mock_download = MagicMock(return_value=Path("/tmp/audio.webm"))
+    _run_main(
+        argv=["https://youtu.be/abc", "--trim", "120"],
+        mock_download=mock_download,
+    )
+    _, call_kwargs = mock_download.call_args
+    assert call_kwargs.get("trim_seconds") == 120
+
+
+def test_no_trim_flag_passes_none_to_download():
+    """Without --trim, download_audio() receives trim_seconds=None."""
+    mock_download = MagicMock(return_value=Path("/tmp/audio.webm"))
+    _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_download=mock_download,
+    )
+    _, call_kwargs = mock_download.call_args
+    assert call_kwargs.get("trim_seconds") is None
