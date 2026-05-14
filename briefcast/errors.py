@@ -24,3 +24,11 @@ class AssembleFailed(Exception):
 
 class UnsupportedLanguage(ValueError):
     """Input podcast language not in supported set (EN/PL/DE) — non-retryable."""
+
+
+class InvalidURL(ValueError):
+    """Malformed or non-YouTube URL — non-retryable."""
+
+
+class DownloadFailed(Exception):
+    """yt-dlp download error — retryable."""
