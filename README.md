@@ -2,6 +2,29 @@
 
 Audio highlight reel generator from YouTube podcasts. Takes a YouTube URL and produces a short, structured audio clip containing only the key insights — optionally translated into a different language.
 
+## Architecture
+
+```
+YouTube URL + --lang
+       │
+       ▼
+  yt-dlp               download audio (.webm)
+       │
+       ▼
+  ElevenLabs           transcribe → transcript JSON
+  Scribe v2            (language auto-detected)
+       │
+       ▼
+  LLM via LiteLLM      evidence-first extraction →
+  (OpenAI / any)       up to 5 titled chapters
+       │               (translated inline if --lang differs)
+       ▼
+  ElevenLabs TTS       synthesise per chapter → .mp3 files
+       │
+       ▼
+  ffmpeg               concat + loudnorm → output.m4a
+```
+
 ## How It Works
 
 1. Downloads audio from YouTube via yt-dlp
@@ -9,6 +32,17 @@ Audio highlight reel generator from YouTube podcasts. Takes a YouTube URL and pr
 3. Extracts highlights using an LLM (evidence-first, grounded in transcript)
 4. Synthesises speech using ElevenLabs TTS
 5. Assembles final audio with ffmpeg
+
+## Tech Stack
+
+| Component | Technology |
+|-----------|-----------|
+| Audio download | [yt-dlp](https://github.com/yt-dlp/yt-dlp) |
+| Transcription | ElevenLabs Scribe v2 |
+| Highlight extraction | LLM via [LiteLLM](https://github.com/BerriAI/litellm) (default: `openai/gpt-5.4-mini`) |
+| TTS synthesis | ElevenLabs TTS |
+| Audio assembly | ffmpeg |
+| Orchestration | Plain Python (no framework) |
 
 ## Output Format
 
@@ -91,5 +125,5 @@ uv run briefcast "https://www.youtube.com/watch?v=abc123" --trim 120
 uv run pytest
 
 # Run single test file
-uv run pytest tests/test_extractor.py -x
+uv run pytest tests/test_highlight_extractor.py -x
 ```
