@@ -29,4 +29,5 @@ def retry_call(
         except retryable_exc as e:
             last_error = e
 
-    raise last_error  # type: ignore[misc]
+    assert last_error is not None  # loop always runs at least once
+    raise last_error
