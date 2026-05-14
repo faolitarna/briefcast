@@ -10,7 +10,7 @@ from elevenlabs.types.export_options import ExportOptions_SegmentedJson, ExportO
 
 from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
 from briefcast.models import Chapter
-from briefcast.retry import retry_call
+from briefcast.tools.retry import retry_call
 
 _client: ElevenLabs | None = None
 

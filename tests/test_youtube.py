@@ -201,7 +201,7 @@ def test_download_retries_on_failure_and_succeeds(tmp_path, make_ydl_context):
 
     with (
         patch(PATCH_TARGET, return_value=ctx),
-        patch("briefcast.retry.time.sleep"),
+        patch("briefcast.tools.retry.time.sleep"),
     ):
         result = download_audio(FAKE_URL, work_dir=tmp_path)
 

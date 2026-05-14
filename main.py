@@ -9,7 +9,7 @@ load_dotenv()  # load .env before any SDK imports read env vars
 
 from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFailed, NoHighlightsFound, QuotaExceeded, TTSFailed
 from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, transcribe
-from briefcast.tools.extractor import extract
+from briefcast.tools.highlight_extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.youtube import download_audio
 

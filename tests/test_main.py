@@ -67,7 +67,7 @@ def _run_main(
         patch("sys.argv", ["main.py"] + list(argv)),
         patch("briefcast.tools.youtube.download_audio", dl),
         patch("briefcast.tools.elevenlabs.transcribe", tr),
-        patch("briefcast.tools.extractor.extract", ex),
+        patch("briefcast.tools.highlight_extractor.extract", ex),
         patch("briefcast.tools.elevenlabs.synthesise_chapters", sy),
         patch("briefcast.tools.ffmpeg.concat_to_m4a", asm),
         patch("briefcast.tools.elevenlabs.check_quota", mock_check_quota or MagicMock()),

@@ -8,7 +8,8 @@ from unittest.mock import MagicMock, call, patch
 import pytest
 
 from briefcast.errors import LLMFailed
-from briefcast.tools.llm import _DEFAULT_MODEL, _REASONING_EFFORT, _RETRY_WAITS, call_llm
+from briefcast.tools.llm import _DEFAULT_MODEL, _REASONING_EFFORT, call_llm
+from briefcast.tools.retry import _DEFAULT_WAITS as _RETRY_WAITS
 
 
 # ---------------------------------------------------------------------------
@@ -124,7 +125,7 @@ def test_call_llm_retries_on_failure_and_succeeds(monkeypatch):
 
     with (
         patch("briefcast.tools.llm.litellm.completion", side_effect=attempts),
-        patch("briefcast.retry.time.sleep") as mock_sleep,
+        patch("briefcast.tools.retry.time.sleep") as mock_sleep,
     ):
         result = call_llm(messages)
 
@@ -143,7 +144,7 @@ def test_call_llm_raises_llm_failed_after_4_failures(monkeypatch):
             "briefcast.tools.llm.litellm.completion",
             side_effect=RuntimeError("api error"),
         ),
-        patch("briefcast.retry.time.sleep"),
+        patch("briefcast.tools.retry.time.sleep"),
     ):
         with pytest.raises(LLMFailed):
             call_llm(messages)
@@ -158,7 +159,7 @@ def test_call_llm_makes_exactly_4_attempts_on_full_failure(monkeypatch):
             "briefcast.tools.llm.litellm.completion",
             side_effect=RuntimeError("api error"),
         ) as mock_completion,
-        patch("briefcast.retry.time.sleep"),
+        patch("briefcast.tools.retry.time.sleep"),
     ):
         with pytest.raises(LLMFailed):
             call_llm(messages)
@@ -176,7 +177,7 @@ def test_call_llm_sleep_waits_match_retry_waits(monkeypatch):
             "briefcast.tools.llm.litellm.completion",
             side_effect=RuntimeError("fail"),
         ),
-        patch("briefcast.retry.time.sleep") as mock_sleep,
+        patch("briefcast.tools.retry.time.sleep") as mock_sleep,
     ):
         with pytest.raises(LLMFailed):
             call_llm(messages)
@@ -193,7 +194,7 @@ def test_call_llm_no_sleep_on_first_attempt(monkeypatch):
 
     with (
         patch("briefcast.tools.llm.litellm.completion", return_value=_make_response("ok")),
-        patch("briefcast.retry.time.sleep") as mock_sleep,
+        patch("briefcast.tools.retry.time.sleep") as mock_sleep,
     ):
         call_llm(messages)
 
@@ -210,7 +211,7 @@ def test_call_llm_failed_message_includes_underlying_error(monkeypatch):
             "briefcast.tools.llm.litellm.completion",
             side_effect=RuntimeError("upstream 503"),
         ),
-        patch("briefcast.retry.time.sleep"),
+        patch("briefcast.tools.retry.time.sleep"),
     ):
         with pytest.raises(LLMFailed, match="upstream 503"):
             call_llm(messages)

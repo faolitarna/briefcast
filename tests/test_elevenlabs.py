@@ -184,7 +184,7 @@ def test_synthesise_chapters_retries_on_api_error_and_raises_tts_failed(tmp_path
     client.text_to_speech.convert.side_effect = ApiError(status_code=500, body="server error")
 
     with patch(PATCH_CLIENT, return_value=client):
-        with patch("briefcast.retry.time.sleep"):  # skip real waits
+        with patch("briefcast.tools.retry.time.sleep"):  # skip real waits
             with pytest.raises(TTSFailed):
                 synthesise_chapters([_make_chapter()], tmp_path)
 

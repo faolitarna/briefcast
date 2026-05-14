@@ -1,10 +1,10 @@
-"""Tests for briefcast/retry.py — shared retry utility."""
+"""Tests for briefcast/tools/retry.py — shared retry utility."""
 
 from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-from briefcast.retry import retry_call
+from briefcast.tools.retry import retry_call
 
 
 def test_returns_result_on_first_attempt():
@@ -49,7 +49,7 @@ def test_on_retry_callback_called_with_correct_args():
 
 def test_sleeps_correct_durations():
     fn = MagicMock(side_effect=RuntimeError("fail"))
-    with patch("briefcast.retry.time.sleep") as mock_sleep:
+    with patch("briefcast.tools.retry.time.sleep") as mock_sleep:
         with pytest.raises(RuntimeError):
             retry_call(fn, (RuntimeError,), waits=[5, 15, 30])
     assert mock_sleep.call_args_list == [call(5), call(15), call(30)]
@@ -57,6 +57,6 @@ def test_sleeps_correct_durations():
 
 def test_no_sleep_on_first_attempt():
     fn = MagicMock(return_value="ok")
-    with patch("briefcast.retry.time.sleep") as mock_sleep:
+    with patch("briefcast.tools.retry.time.sleep") as mock_sleep:
         retry_call(fn, (RuntimeError,))
     mock_sleep.assert_not_called()
