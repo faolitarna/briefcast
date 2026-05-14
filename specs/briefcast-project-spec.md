@@ -138,14 +138,15 @@ Conditional translation node, multi-language TTS voice selection.
 - Title pause via SSML `<break time="1.5s"/>` — one TTS call per chapter
 - **Demo:** URL → .m4a in PL or DE from English source ✅
 
-### Phase 5: Hardening
+### Phase 5: Hardening [DONE]
 Retry strategy, error taxonomy, quota checks, caching audit, cleanup.
-- Exponential backoff (max 4 attempts, max 2 min total wait) for retryable errors
-- Non-retryable errors halt immediately with clear message
-- Proactive quota checks before ElevenLabs calls
-- Caching audit — all intermediate outputs to `./tmp/`
-- README + code cleanup
-- **Demo:** Pipeline handles transient failures gracefully
+- Shared `retry_call()` utility in `briefcast/retry.py` — replaces 3 duplicate retry loops
+- `InvalidURL` + `DownloadFailed` errors added; download now has retry
+- Proactive `check_quota()` before TTS — estimates chars needed, raises `QuotaExceeded` if insufficient
+- `--trim N` CLI flag replaces hardcoded `DEV_TRIM` constant
+- README updated with full setup, usage, troubleshooting docs
+- Caching audited — no changes needed (already correct)
+- **Demo:** Pipeline handles transient failures gracefully ✅
 
 ### Phase 6: Long Transcript Support
 Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
@@ -172,7 +173,7 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 - [x] Translation node is skipped when input and output language match *(output_language defaults to detected input lang; extraction prompt handles translation inline)*
 - [ ] Output audio is correctly synthesised in Polish when Polish is selected *(wired; requires ELEVENLABS_VOICE_PL env var — not verified end-to-end at scale)*
 - [ ] Output audio is correctly synthesised in German when German is selected *(wired; requires ELEVENLABS_VOICE_DE env var — not verified end-to-end at scale)*
-- [ ] Retryable errors use exponential backoff; non-retryable errors halt immediately *(LLM, TTS, Transcription have retry [0s,5s,15s,30s]; `DownloadFailed` has no retry yet — Phase 5 gap)*
+- [x] Retryable errors use exponential backoff; non-retryable errors halt immediately *(LLM, TTS, Transcription, Download all use `retry_call` with [5s,15s,30s] waits; non-retryable errors halt immediately)*
 - [x] Extractor grounds highlights in transcript quotes (evidence-first prompting)
 - [x] Extractor returns `no_highlights` when zero actionable insights are found
 - [x] Combined chapter scripts do not exceed 1,500 words
