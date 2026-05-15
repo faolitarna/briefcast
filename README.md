@@ -1,6 +1,14 @@
 # Briefcast
 
-Audio highlight reel generator from YouTube podcasts. Takes a YouTube URL and produces a short, structured audio clip containing only the key insights — optionally translated into a different language.
+Generates short audio highlight reels from YouTube podcasts. Given a URL, produces a structured `.m4a` clip of actionable insights — optionally translated to a different language than the source.
+
+## How It Works
+
+1. **Download** — fetches audio from YouTube via yt-dlp
+2. **Transcribe** — converts audio to text using ElevenLabs Scribe v2 (language auto-detected)
+3. **Extract** — LLM identifies actionable insights grounded in transcript quotes, structures them as an overview, up to 5 titled chapters, and a closing. Translates inline if output language differs from source
+4. **Synthesise** — ElevenLabs TTS renders each section to speech
+5. **Assemble** — ffmpeg concatenates sections with silence gaps, normalises loudness, encodes to AAC
 
 ## Architecture
 
@@ -8,31 +16,21 @@ Audio highlight reel generator from YouTube podcasts. Takes a YouTube URL and pr
 flowchart TD
     IN(["YouTube URL + --lang"])
 
-    DL["yt-dlp\nDownload audio"]
-    TR["ElevenLabs Scribe v2\nTranscribe → JSON\nlanguage auto-detected"]
-    EX["LLM via LiteLLM\nEvidence-first extraction\noverview + up to 5 chapters + closing\ntranslated inline if --lang differs"]
-    TTS["ElevenLabs TTS\nSynthesise overview, chapters, closing → .mp3"]
-    ASM["ffmpeg\nConcat + loudnorm"]
+    DL["yt-dlp\ndownload audio"]
+    TR["ElevenLabs Scribe v2\ntranscribe"]
+    EX["LLM via LiteLLM\nextract highlights"]
+    TTS["ElevenLabs TTS\nsynthesise speech"]
+    ASM["ffmpeg\nassemble .m4a"]
 
     OUT(["output.m4a"])
 
     IN --> DL
-    DL -->|".webm audio"| TR
-    TR -->|"transcript JSON"| EX
-    EX -->|"chapter scripts"| TTS
-    TTS -->|".mp3 files"| ASM
+    DL -->|.webm| TR
+    TR -->|transcript JSON| EX
+    EX -->|chapter scripts| TTS
+    TTS -->|.mp3 per section| ASM
     ASM --> OUT
 ```
-
-## How It Works
-
-1. Downloads audio from YouTube via yt-dlp
-2. Transcribes using ElevenLabs Scribe v2
-3. Extracts an overview, up to 5 highlight chapters, and a closing using an LLM (evidence-first, grounded in transcript)
-4. Synthesises each section to speech using ElevenLabs TTS
-5. Assembles final audio with ffmpeg
-
-## Tech Stack
 
 | Component | Technology |
 |-----------|-----------|
@@ -43,13 +41,6 @@ flowchart TD
 | Audio assembly | ffmpeg |
 | Orchestration | Plain Python (no framework) |
 
-## Output Format
-
-- Container: `.m4a` (MPEG-4 audio)
-- Codec: AAC-LC, 128 kbps, 44.1 kHz
-- Loudness: normalized to -16 LUFS
-- Structure: overview → up to 5 titled chapters → closing, with 1.5s silence between each section
-
 ## Setup
 
 ### Prerequisites
@@ -57,29 +48,6 @@ flowchart TD
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/)
 - [ffmpeg](https://ffmpeg.org/download.html)
-
-### Install
-
-```bash
-uv sync
-```
-
-`uv sync` does three things:
-1. Creates a virtual environment in `.venv/`
-2. Installs runtime dependencies (yt-dlp, ElevenLabs SDK, LiteLLM, etc.)
-3. Installs the `briefcast` package itself — this is what makes `uv run briefcast` work
-
-After this, `uv run <anything>` automatically uses `.venv/` without you having to activate it.
-
-**If you only want to run briefcast** (no tests, no dev tools):
-
-```bash
-uv sync --no-dev
-```
-
-**If you want to develop** (run tests, etc.) — the default `uv sync` already includes dev dependencies like `pytest`.
-
-> **Re-run `uv sync` after:** cloning the repo, pulling changes to `pyproject.toml`, or switching Python versions.
 
 ### Environment Variables
 
@@ -91,68 +59,90 @@ cp .env.template .env
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ELEVENLABS_API_KEY` | Yes | ElevenLabs API key used for both Scribe v2 transcription and TTS synthesis. Get yours at elevenlabs.io/app/speech-synthesis. |
-| `OPENAI_API_KEY` | Yes | OpenAI API key. LiteLLM reads this automatically when `LLM_MODEL` is an `openai/` model. |
-| `LLM_MODEL` | No | LiteLLM model string for highlight extraction (default: `openai/gpt-5.4-mini`). Any LiteLLM-supported model works, e.g. `anthropic/claude-haiku-4-5`. |
-| `ELEVENLABS_VOICE_EN` | No | ElevenLabs voice ID for English output. Has a built-in fallback so this is optional — override to use your preferred voice. Find voice IDs at elevenlabs.io/app/voice-library. |
-| `ELEVENLABS_VOICE_PL` | Yes (for PL) | ElevenLabs voice ID for Polish output. Required when `--lang PL` is used; no built-in fallback for Polish. |
-| `ELEVENLABS_VOICE_DE` | Yes (for DE) | ElevenLabs voice ID for German output. Required when `--lang DE` is used; no built-in fallback for German. |
-| `ELEVENLABS_COST_PER_1K_CHARS` | No | USD per 1,000 TTS characters, used only for cost estimates printed in the log. Does not affect API behaviour. Default is `0.30` (Free/Creator PAYG rate). Common rates: Creator=0.30, Pro=0.24, Scale=0.18, Business=0.12. Check your exact rate at elevenlabs.io/app/billing under "Usage based billing". |
-| `ELEVENLABS_SCRIBE_COST_PER_HOUR` | No | USD per hour of audio transcribed via Scribe v2, used only for cost estimates in the log. Default is `0.22`. Check current rate at elevenlabs.io/pricing/api. |
-| `LOG_LEVEL` | No | Controls log verbosity. `DEBUG` shows cache hits, retry waits, and per-chapter TTS details. `INFO` (default) shows pipeline progress. `WARNING` is silent on success. `ERROR` shows fatal errors only. |
+| `ELEVENLABS_API_KEY` | Yes | API key for Scribe v2 transcription and TTS synthesis. |
+| `OPENAI_API_KEY` | Yes | OpenAI API key. Read automatically by LiteLLM when `LLM_MODEL` starts with `openai/`. |
+| `LLM_MODEL` | No | LiteLLM model identifier for highlight extraction. Default: `openai/gpt-5.4-mini`. Any LiteLLM-supported model works (e.g. `anthropic/claude-haiku-4-5`). |
+| `ELEVENLABS_VOICE_EN` | No | Voice ID for English output. Built-in fallback exists. |
+| `ELEVENLABS_VOICE_PL` | Yes (for `--lang PL`) | Voice ID for Polish output. No fallback. |
+| `ELEVENLABS_VOICE_DE` | Yes (for `--lang DE`) | Voice ID for German output. No fallback. |
+| `ELEVENLABS_COST_PER_1K_CHARS` | No | USD per 1,000 TTS characters for cost estimates in logs. Default: `0.30`. |
+| `ELEVENLABS_SCRIBE_COST_PER_HOUR` | No | USD per hour of transcribed audio for cost estimates in logs. Default: `0.22`. |
+| `LOG_LEVEL` | No | Log verbosity: `DEBUG`, `INFO` (default), `WARNING`, `ERROR`. |
 
-## Usage
+### Install and Run
 
 ```bash
+uv sync --no-dev
 uv run briefcast <youtube-url> [--lang EN|PL|DE] [--trim SECONDS]
 ```
+
+`uv sync` creates a virtualenv in `.venv/`, installs dependencies, and registers the `briefcast` CLI entry point. `uv run` uses `.venv/` automatically — no manual activation needed.
+
+Re-run `uv sync` after cloning, after `pyproject.toml` changes, or after switching Python versions.
 
 ### Language Support
 
 - **Input**: English, Polish, German — auto-detected from audio
 - **Output**: `--lang EN` (default: matches input), `--lang PL`, `--lang DE`
-- Cross-language works: English podcast → Polish highlights
+- Cross-language supported: e.g. English podcast → Polish highlights
 
 ### Examples
 
 ```bash
-# English podcast, English output (default)
+# English podcast → English highlights (default)
 uv run briefcast "https://www.youtube.com/watch?v=abc123"
 
-# English podcast, Polish output
+# English podcast → Polish highlights
 uv run briefcast "https://www.youtube.com/watch?v=abc123" --lang PL
 
-# Trim input to 2 minutes
+# Trim input audio to first 2 minutes (useful for testing)
 uv run briefcast "https://www.youtube.com/watch?v=abc123" --trim 120
 
-# Show verbose debug output (cache hits, retry detail)
+# Verbose logging — shows cache hits, retry waits, per-chapter TTS detail
 LOG_LEVEL=DEBUG uv run briefcast "https://www.youtube.com/watch?v=abc123"
 ```
+
+## Output Format
+
+- Container: `.m4a` (MPEG-4 audio)
+- Codec: AAC-LC, 128 kbps, 44.1 kHz
+- Loudness: normalised to −16 LUFS
+- Structure: overview → up to 5 titled chapters → closing, 1.5s silence between sections
 
 ## Troubleshooting
 
 | Error | Cause | Fix |
 |-------|-------|-----|
-| `Invalid URL` | Non-YouTube URL provided | Use a youtube.com or youtu.be URL |
-| `Download failed` | yt-dlp network error | Check internet connection; retries automatically |
-| `Quota exceeded` | ElevenLabs free tier exhausted | Wait for quota reset or upgrade plan |
+| `Invalid URL` | Non-YouTube URL | Provide a `youtube.com` or `youtu.be` URL |
+| `Download failed` | yt-dlp network error | Check connection; retries automatically |
+| `Quota exceeded` | ElevenLabs free tier exhausted | Wait for reset or upgrade plan |
 | `TTS failed` | ElevenLabs transient error | Retries automatically; check API status if persistent |
-| `Assembly failed` | ffmpeg encoding error | Ensure ffmpeg is installed and up to date |
-| `Unsupported input language` | Podcast not in EN/PL/DE | Only English, Polish, German inputs supported |
+| `Assembly failed` | ffmpeg encoding error | Verify ffmpeg is installed and up to date |
+| `Unsupported input language` | Podcast not in EN/PL/DE | Only English, Polish, German supported |
 
 ## Development
 
-```bash
-# Run all tests
-uv run pytest
+### Dev Install
 
-# Run single test file
-uv run pytest tests/test_highlight_extractor.py -x
+```bash
+uv sync
 ```
 
-### Claude Code Skills
+Includes dev dependencies (`pytest`, linters). Omit `--no-dev` to get them.
 
-Agent skills (ElevenLabs, etc.) are tracked in `skills-lock.json` but not committed. Reinstall from the lock file after cloning:
+### Tests and Linting
+
+```bash
+uv run pytest                                      # all tests
+uv run pytest tests/test_highlight_extractor.py -x  # single file, stop on first failure
+uv run ruff check briefcast/ tests/                 # lint
+uv run ruff format briefcast/ tests/                # format
+uv run mypy briefcast/                              # type check
+```
+
+### Agent Skills
+
+Agentic coding skills (ElevenLabs, etc.) tracked in `skills-lock.json` but not committed. Reinstall after cloning:
 
 ```bash
 npx skills add elevenlabs/skills
