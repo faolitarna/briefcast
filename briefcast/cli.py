@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import logging
+import os
 import sys
 from pathlib import Path
 
@@ -20,6 +21,8 @@ from briefcast.errors import (
     TTSFailed,
 )
 from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, transcribe
+import briefcast.tools.elevenlabs as _elevenlabs_tools
+import briefcast.tools.llm as _llm_tools
 from briefcast.tools.highlight_extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.youtube import download_audio
@@ -136,10 +139,18 @@ def main() -> None:
             sys.exit(1)
 
         # --- Quota check ---
+        # ELEVENLABS_COST_PER_CREDIT: USD per 1,000 credits. Default 0.30 (free/Creator PAYG rate).
+        # Check your rate at elevenlabs.io/app/billing → Usage based billing.
+        cost_per_1k = float(os.environ.get("ELEVENLABS_COST_PER_CREDIT", "0.30"))
         total_chars = sum(len(c.title) + len(c.script) for c in chapters)
-        logger.info("Checking ElevenLabs quota (%d chars needed)...", total_chars)
+        estimated_cost = total_chars / 1000 * cost_per_1k
+        logger.info(
+            "Checking ElevenLabs quota (%d credits needed, ~$%.4f at $%.2f/1k credits)...",
+            total_chars, estimated_cost, cost_per_1k,
+        )
         try:
             check_quota(total_chars)
+            logger.info("Quota OK.")
         except QuotaExceeded as exc:
             logger.error("Quota exceeded: %s", exc)
             sys.exit(1)
@@ -170,4 +181,11 @@ def main() -> None:
             logger.error("Assembly failed: %s", exc)
             sys.exit(1)
 
+        transcription_cost = _elevenlabs_tools.accumulated_transcription_cost
+        llm_cost = _llm_tools.accumulated_llm_cost
+        total_cost = transcription_cost + llm_cost + estimated_cost
+        logger.info(
+            "Cost summary — transcription: ~$%.4f | LLM: ~$%.4f | TTS: ~$%.4f | total: ~$%.4f",
+            transcription_cost, llm_cost, estimated_cost, total_cost,
+        )
         logger.info("Done: %s", output_path)

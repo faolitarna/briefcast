@@ -256,7 +256,7 @@ def test_check_quota_raises_when_insufficient(monkeypatch):
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
-    client.user.get_subscription.return_value = MagicMock(
+    client.user.subscription.get.return_value = MagicMock(
         character_count=9500, character_limit=10000
     )
 
@@ -269,7 +269,7 @@ def test_check_quota_passes_when_sufficient(monkeypatch):
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
-    client.user.get_subscription.return_value = MagicMock(
+    client.user.subscription.get.return_value = MagicMock(
         character_count=5000, character_limit=10000
     )
 
@@ -281,12 +281,24 @@ def test_check_quota_passes_when_exactly_enough(monkeypatch):
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
-    client.user.get_subscription.return_value = MagicMock(
+    client.user.subscription.get.return_value = MagicMock(
         character_count=5000, character_limit=10000
     )
 
     with patch(PATCH_CLIENT, return_value=client):
         check_quota(5000)  # should not raise
+
+
+def test_check_quota_skips_when_missing_permissions(monkeypatch):
+    from elevenlabs.core import ApiError
+
+    from briefcast.tools.elevenlabs import check_quota
+
+    client = MagicMock()
+    client.user.subscription.get.side_effect = ApiError(status_code=401, body={})
+
+    with patch(PATCH_CLIENT, return_value=client):
+        check_quota(99999)  # should not raise — missing user_read permission
 
 
 # ---------------------------------------------------------------------------

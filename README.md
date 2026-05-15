@@ -4,25 +4,24 @@ Audio highlight reel generator from YouTube podcasts. Takes a YouTube URL and pr
 
 ## Architecture
 
-```
-YouTube URL + --lang
-       │
-       ▼
-  yt-dlp               download audio (.webm)
-       │
-       ▼
-  ElevenLabs           transcribe → transcript JSON
-  Scribe v2            (language auto-detected)
-       │
-       ▼
-  LLM via LiteLLM      evidence-first extraction →
-  (OpenAI / any)       up to 5 titled chapters
-       │               (translated inline if --lang differs)
-       ▼
-  ElevenLabs TTS       synthesise per chapter → .mp3 files
-       │
-       ▼
-  ffmpeg               concat + loudnorm → output.m4a
+```mermaid
+flowchart TD
+    IN(["YouTube URL + --lang"])
+
+    DL["yt-dlp\nDownload audio"]
+    TR["ElevenLabs Scribe v2\nTranscribe → JSON\nlanguage auto-detected"]
+    EX["LLM via LiteLLM\nEvidence-first extraction\nup to 5 titled chapters\ntranslated inline if --lang differs"]
+    TTS["ElevenLabs TTS\nSynthesise per chapter → .mp3"]
+    ASM["ffmpeg\nConcat + loudnorm"]
+
+    OUT(["output.m4a"])
+
+    IN --> DL
+    DL -->|".webm audio"| TR
+    TR -->|"transcript JSON"| EX
+    EX -->|"chapter scripts"| TTS
+    TTS -->|".mp3 files"| ASM
+    ASM --> OUT
 ```
 
 ## How It Works
@@ -92,13 +91,15 @@ cp .env.template .env
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ELEVENLABS_API_KEY` | Yes | ElevenLabs API key (transcription + TTS) |
-| `OPENAI_API_KEY` | Yes | OpenAI API key (LiteLLM reads this automatically) |
-| `LLM_MODEL` | No | LiteLLM model string (default: `openai/gpt-5.4-mini`) |
-| `ELEVENLABS_VOICE_EN` | No | ElevenLabs voice ID for English output (has built-in fallback) |
-| `ELEVENLABS_VOICE_PL` | Yes (for PL) | ElevenLabs voice ID for Polish output |
-| `ELEVENLABS_VOICE_DE` | Yes (for DE) | ElevenLabs voice ID for German output |
-| `LOG_LEVEL` | No | Logging verbosity: `DEBUG`, `INFO` (default), `WARNING`, `ERROR` |
+| `ELEVENLABS_API_KEY` | Yes | ElevenLabs API key used for both Scribe v2 transcription and TTS synthesis. Get yours at elevenlabs.io/app/speech-synthesis. |
+| `OPENAI_API_KEY` | Yes | OpenAI API key. LiteLLM reads this automatically when `LLM_MODEL` is an `openai/` model. |
+| `LLM_MODEL` | No | LiteLLM model string for highlight extraction (default: `openai/gpt-5.4-mini`). Any LiteLLM-supported model works, e.g. `anthropic/claude-haiku-4-5`. |
+| `ELEVENLABS_VOICE_EN` | No | ElevenLabs voice ID for English output. Has a built-in fallback so this is optional — override to use your preferred voice. Find voice IDs at elevenlabs.io/app/voice-library. |
+| `ELEVENLABS_VOICE_PL` | Yes (for PL) | ElevenLabs voice ID for Polish output. Required when `--lang PL` is used; no built-in fallback for Polish. |
+| `ELEVENLABS_VOICE_DE` | Yes (for DE) | ElevenLabs voice ID for German output. Required when `--lang DE` is used; no built-in fallback for German. |
+| `ELEVENLABS_COST_PER_CREDIT` | No | USD per 1,000 ElevenLabs TTS credits, used only for cost estimates printed in the log. Does not affect API behaviour. Default is `0.30` (Free/Creator PAYG rate). Common rates: Creator=0.30, Pro=0.24, Scale=0.18, Business=0.12. Check your exact rate at elevenlabs.io/app/billing under "Usage based billing". |
+| `ELEVENLABS_SCRIBE_COST_PER_HOUR` | No | USD per hour of audio transcribed via Scribe v2, used only for cost estimates in the log. Default is `0.22`. Check current rate at elevenlabs.io/pricing/api. |
+| `LOG_LEVEL` | No | Controls log verbosity. `DEBUG` shows cache hits, retry waits, and per-chapter TTS details. `INFO` (default) shows pipeline progress. `WARNING` is silent on success. `ERROR` shows fatal errors only. |
 
 ## Usage
 
@@ -147,4 +148,12 @@ uv run pytest
 
 # Run single test file
 uv run pytest tests/test_highlight_extractor.py -x
+```
+
+### Claude Code Skills
+
+Agent skills (ElevenLabs, etc.) are tracked in `skills-lock.json` but not committed. Reinstall from the lock file after cloning:
+
+```bash
+npx skills add elevenlabs/skills
 ```

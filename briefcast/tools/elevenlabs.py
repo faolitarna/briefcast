@@ -16,6 +16,11 @@ from briefcast.tools.retry import retry_call
 logger = logging.getLogger(__name__)
 
 _client: ElevenLabs | None = None
+accumulated_transcription_cost: float = 0.0
+
+# Scribe v2 (non-realtime) pricing. Override via ELEVENLABS_SCRIBE_COST_PER_HOUR env var.
+# Check current rate at elevenlabs.io/pricing/api — see README for details.
+_SCRIBE_COST_PER_HOUR_DEFAULT = 0.22
 
 # EN has a known-good free-tier voice. PL/DE require user to pick a voice via env var
 # because free-tier multilingual voices vary by account.
@@ -129,6 +134,14 @@ def transcribe(audio_path: str | Path) -> dict:
     )
     cache_path.write_text(json.dumps(data, ensure_ascii=False))
     _extract_additional_formats(data, cache_path)
+
+    duration_secs = data.get("audio_duration_secs") or 0.0
+    scribe_cost_per_hour = float(os.environ.get("ELEVENLABS_SCRIBE_COST_PER_HOUR", _SCRIBE_COST_PER_HOUR_DEFAULT))
+    cost = duration_secs / 3600 * scribe_cost_per_hour
+    global accumulated_transcription_cost
+    accumulated_transcription_cost += cost
+    logger.info("Transcription: %.1fs audio, ~$%.4f (Scribe v2 @ $%.2f/hr)", duration_secs, cost, scribe_cost_per_hour)
+
     return data
 
 
@@ -175,7 +188,13 @@ def synthesise_chapters(
 def check_quota(estimated_chars: int) -> None:
     """Raise QuotaExceeded if estimated_chars exceeds remaining ElevenLabs quota."""
     client = _get_client()
-    sub = client.user.get_subscription()
+    try:
+        sub = client.user.subscription.get()
+    except ApiError as e:
+        if e.status_code == 401:
+            logger.warning("API key lacks user_read permission — skipping quota check")
+            return
+        raise
     remaining = sub.character_limit - sub.character_count
     if estimated_chars > remaining:
         raise QuotaExceeded(

@@ -17,6 +17,8 @@ _REASONING_EFFORT = "medium"
 # when LLM_MODEL is set to a non-Responses-API provider).
 litellm.drop_params = True
 
+accumulated_llm_cost: float = 0.0
+
 
 def call_llm(messages: list[dict], model: str | None = None) -> str:
     """Call the LLM via LiteLLM with exponential-backoff retry.
@@ -40,6 +42,17 @@ def call_llm(messages: list[dict], model: str | None = None) -> str:
                 messages=messages,
                 reasoning_effort=_REASONING_EFFORT,
             )
+            usage = response.usage
+            try:
+                global accumulated_llm_cost
+                cost = litellm.completion_cost(completion_response=response)
+                accumulated_llm_cost += cost
+                logger.info(
+                    "LLM usage: %d prompt + %d completion tokens, ~$%.4f (%s)",
+                    usage.prompt_tokens, usage.completion_tokens, cost, resolved_model,
+                )
+            except Exception:
+                logger.debug("LLM usage: %d total tokens (cost unavailable)", usage.total_tokens)
             return response.choices[0].message.content or ""
         except LLMFailed:
             raise
