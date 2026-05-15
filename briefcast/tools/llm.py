@@ -35,7 +35,7 @@ def call_llm(messages: list[dict], model: str | None = None) -> str:
     """
     resolved_model = model or os.environ.get("LLM_MODEL") or _DEFAULT_MODEL
 
-    def _call():
+    def _call() -> str:
         try:
             response = litellm.completion(
                 model=resolved_model,
@@ -49,7 +49,10 @@ def call_llm(messages: list[dict], model: str | None = None) -> str:
                 accumulated_llm_cost += cost
                 logger.info(
                     "LLM usage: %d prompt + %d completion tokens, ~$%.4f (%s)",
-                    usage.prompt_tokens, usage.completion_tokens, cost, resolved_model,
+                    usage.prompt_tokens,
+                    usage.completion_tokens,
+                    cost,
+                    resolved_model,
                 )
             except Exception:
                 logger.debug("LLM usage: %d total tokens (cost unavailable)", usage.total_tokens)
@@ -62,7 +65,5 @@ def call_llm(messages: list[dict], model: str | None = None) -> str:
     return retry_call(
         _call,
         (LLMFailed,),
-        on_retry=lambda attempt, wait, exc: logger.warning(
-            "LLM retrying in %ds (attempt %d): %s", wait, attempt, exc
-        ),
+        on_retry=lambda attempt, wait, exc: logger.warning("LLM retrying in %ds (attempt %d): %s", wait, attempt, exc),
     )

@@ -8,19 +8,17 @@ Design principles used here:
 - tmp_path fixture (built into pytest) for throwaway directories.
 """
 
-import os
-from pathlib import Path
-
-import pytest
 from unittest.mock import patch
 
-from briefcast.tools.youtube import download_audio, _find_cached
-from briefcast.errors import InvalidURL, DownloadFailed
+import pytest
 
+from briefcast.errors import DownloadFailed, InvalidURL
+from briefcast.tools.youtube import _find_cached, download_audio
 
 # ---------------------------------------------------------------------------
 # _find_cached — pure filesystem lookup, no network
 # ---------------------------------------------------------------------------
+
 
 def test_find_cached_returns_path_when_file_exists(tmp_path):
     """When a file with the matching title stem exists, return its full path."""
@@ -47,12 +45,15 @@ def test_find_cached_returns_none_for_empty_dir(tmp_path):
     assert result is None
 
 
-@pytest.mark.parametrize("title", [
-    "My Podcast [HD]",
-    "What*Ever",
-    "Question?Mark",
-    "All [Special]*Chars?Here",
-])
+@pytest.mark.parametrize(
+    "title",
+    [
+        "My Podcast [HD]",
+        "What*Ever",
+        "Question?Mark",
+        "All [Special]*Chars?Here",
+    ],
+)
 def test_find_cached_handles_special_characters(tmp_path, title):
     """Titles with glob-special characters ([ ] * ?) must match exactly.
 
@@ -85,24 +86,31 @@ FAKE_URL = "https://www.youtube.com/watch?v=fake"
 
 # --- URL Validation ---
 
-@pytest.mark.parametrize("url", [
-    "https://www.vimeo.com/12345",
-    "https://example.com/video",
-    "not-a-url",
-    "",
-])
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.vimeo.com/12345",
+        "https://example.com/video",
+        "not-a-url",
+        "",
+    ],
+)
 def test_raises_invalid_url_for_non_youtube_domains(tmp_path, url):
     with pytest.raises(InvalidURL):
         download_audio(url, work_dir=tmp_path)
 
 
-@pytest.mark.parametrize("url", [
-    "https://www.youtube.com/watch?v=abc123",
-    "https://youtube.com/watch?v=abc123",
-    "https://youtu.be/abc123",
-    "https://m.youtube.com/watch?v=abc123",
-    "https://www.youtube.com/shorts/abc123",
-])
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.youtube.com/watch?v=abc123",
+        "https://youtube.com/watch?v=abc123",
+        "https://youtu.be/abc123",
+        "https://m.youtube.com/watch?v=abc123",
+        "https://www.youtube.com/shorts/abc123",
+    ],
+)
 def test_accepts_valid_youtube_urls(tmp_path, make_ydl_context, url):
     expected_path = tmp_path / "My Video.webm"
     ctx = make_ydl_context(title="My Video", filename=str(expected_path))
@@ -115,6 +123,7 @@ def test_accepts_valid_youtube_urls(tmp_path, make_ydl_context, url):
 
 
 # --- DownloadFailed errors ---
+
 
 def test_raises_download_failed_when_metadata_returns_none(tmp_path, make_ydl_context):
     ctx = make_ydl_context()
@@ -135,6 +144,7 @@ def test_raises_download_failed_when_download_returns_none(tmp_path, make_ydl_co
 
 
 # --- Cache / download happy paths ---
+
 
 def test_returns_cached_file_without_downloading(tmp_path, make_ydl_context):
     """If a file with the video title already exists, return it immediately.
@@ -184,6 +194,7 @@ def test_creates_work_dir_if_missing(tmp_path, make_ydl_context):
 
 # --- Retry ---
 
+
 def test_download_retries_on_failure_and_succeeds(tmp_path, make_ydl_context):
     """yt-dlp fails twice, succeeds on third attempt."""
     import yt_dlp
@@ -209,6 +220,7 @@ def test_download_retries_on_failure_and_succeeds(tmp_path, make_ydl_context):
 
 
 # --- trim_seconds ---
+
 
 def test_trim_seconds_trims_to_given_duration(tmp_path, make_ydl_context):
     """trim_seconds=90 calls _trim_local with 90."""
@@ -250,19 +262,22 @@ def test_no_trim_by_default(tmp_path, make_ydl_context):
 # _make_progress_hook — pure function
 # ---------------------------------------------------------------------------
 
+
 def test_make_progress_hook_calls_on_progress_when_downloading():
     from briefcast.tools.youtube import _make_progress_hook
 
     calls = []
     hook = _make_progress_hook(lambda pct, spd, eta: calls.append((pct, spd, eta)))
 
-    hook({
-        "status": "downloading",
-        "downloaded_bytes": 500,
-        "total_bytes": 1000,
-        "speed": 1024 * 1024,
-        "eta": 30,
-    })
+    hook(
+        {
+            "status": "downloading",
+            "downloaded_bytes": 500,
+            "total_bytes": 1000,
+            "speed": 1024 * 1024,
+            "eta": 30,
+        }
+    )
 
     assert len(calls) == 1
     assert calls[0][0] == pytest.approx(50.0)

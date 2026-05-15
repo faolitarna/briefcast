@@ -28,9 +28,7 @@ class _YtdlpLogger:
         logger.error("%s", msg)
 
 
-_YOUTUBE_RE = re.compile(
-    r"^https?://(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)/"
-)
+_YOUTUBE_RE = re.compile(r"^https?://(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)/")
 
 
 def _fmt_bytes(n: float) -> str:
@@ -111,7 +109,8 @@ def download_audio(
         title = info.get("title") or ""
         cached = _find_cached(work_dir, title)
         if not cached:
-            def _do_download():
+
+            def _do_download() -> dict | None:
                 try:
                     return ydl.extract_info(url, download=True)
                 except yt_dlp.utils.DownloadError as e:

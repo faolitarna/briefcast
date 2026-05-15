@@ -37,10 +37,7 @@ _MAX_TTS_CHARS = 2500
 def _resolve_voice_id(lang: str) -> str:
     voice_id = os.environ.get(f"ELEVENLABS_VOICE_{lang}") or _VOICE_IDS.get(lang, "")
     if not voice_id:
-        raise TTSFailed(
-            f"No voice ID configured for lang={lang}. "
-            f"Set ELEVENLABS_VOICE_{lang} env var."
-        )
+        raise TTSFailed(f"No voice ID configured for lang={lang}. Set ELEVENLABS_VOICE_{lang} env var.")
     return voice_id
 
 
@@ -107,7 +104,7 @@ def transcribe(audio_path: str | Path) -> dict:
 
     client = _get_client()
 
-    def _guarded_call():
+    def _guarded_call() -> dict:
         try:
             with open(audio_path, "rb") as f:
                 result = client.speech_to_text.convert(
@@ -170,9 +167,7 @@ def synthesise_chapters(
 
         spoken_chars = len(chapter.title) + len(chapter.script)
         if spoken_chars > _MAX_TTS_CHARS:
-            raise TTSFailed(
-                f"Chapter {i} is {spoken_chars} spoken chars, exceeds {_MAX_TTS_CHARS} limit"
-            )
+            raise TTSFailed(f"Chapter {i} is {spoken_chars} spoken chars, exceeds {_MAX_TTS_CHARS} limit")
 
         text = f'<speak>{chapter.title}<break time="1.5s"/>{chapter.script}</speak>'
         logger.debug('TTS synthesising %d chars — "%s"', spoken_chars, chapter.title)
@@ -225,16 +220,14 @@ def check_quota(estimated_chars: int) -> None:
         raise
     remaining = sub.character_limit - sub.character_count
     if estimated_chars > remaining:
-        raise QuotaExceeded(
-            f"Insufficient ElevenLabs quota: {remaining} available, {estimated_chars} needed"
-        )
+        raise QuotaExceeded(f"Insufficient ElevenLabs quota: {remaining} available, {estimated_chars} needed")
 
 
 def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
     """Write TTS audio to output_path. Retries transient API errors; raises QuotaExceeded immediately."""
     client = _get_client()
 
-    def _guarded_call():
+    def _guarded_call() -> None:
         try:
             audio = client.text_to_speech.convert(
                 voice_id=voice_id,
@@ -253,7 +246,5 @@ def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
     retry_call(
         _guarded_call,
         (TTSFailed,),
-        on_retry=lambda attempt, wait, exc: logger.warning(
-            "TTS retrying in %ds (attempt %d): %s", wait, attempt, exc
-        ),
+        on_retry=lambda attempt, wait, exc: logger.warning("TTS retrying in %ds (attempt %d): %s", wait, attempt, exc),
     )

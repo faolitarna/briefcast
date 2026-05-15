@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
+from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
 
-load_dotenv()  # load .env before any SDK imports read env vars
-
-from briefcast.logging_config import console, setup_logging
+import briefcast.tools.elevenlabs as _elevenlabs_tools
+import briefcast.tools.llm as _llm_tools
 from briefcast.errors import (
     AssembleFailed,
     DownloadFailed,
@@ -20,13 +20,11 @@ from briefcast.errors import (
     TranscriptionFailed,
     TTSFailed,
 )
+from briefcast.logging_config import console, setup_logging
 from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, synthesise_framing, transcribe
-import briefcast.tools.elevenlabs as _elevenlabs_tools
-import briefcast.tools.llm as _llm_tools
-from briefcast.tools.highlight_extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
+from briefcast.tools.highlight_extractor import extract
 from briefcast.tools.youtube import download_audio
-from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +34,8 @@ _ISO3_TO_LANG = {"ENG": "EN", "POL": "PL", "DEU": "DE"}
 
 
 def main() -> None:
+    load_dotenv()
+
     parser = argparse.ArgumentParser(prog="briefcast", add_help=True)
     parser.add_argument("url", nargs="?")
     parser.add_argument("--lang", choices=list(_LANG_NAMES), default=None)
@@ -56,7 +56,7 @@ def main() -> None:
 
     url = args.url
 
-    if args.trim:
+    if args.trim is not None:
         logger.info("Trimming audio to %ds", args.trim)
 
     # Hash avoids filesystem-unsafe chars from URLs; 16 hex chars = low collision risk.
@@ -74,7 +74,6 @@ def main() -> None:
         console=console,
         transient=False,
     ) as progress:
-
         # --- Download ---
         logger.info("Downloading: %s", url)
         dl_task = progress.add_task("Downloading...", total=None)
@@ -105,9 +104,7 @@ def main() -> None:
             logger.error("Quota exceeded: %s", exc)
             sys.exit(1)
         progress.update(tr_task, total=1, completed=1, description="Transcribed")
-        word_count = sum(
-            1 for w in transcript.get("words", []) if w.get("type") == "word"
-        )
+        word_count = sum(1 for w in transcript.get("words", []) if w.get("type") == "word")
         raw_lang = transcript.get("language_code", "").upper()
         input_lang = _ISO3_TO_LANG.get(raw_lang, raw_lang)
         logger.info("Done — language: %s, words: %d", transcript.get("language_code"), word_count)
@@ -141,18 +138,22 @@ def main() -> None:
         chapters = result.chapters
 
         # --- Quota check ---
-        # ELEVENLABS_COST_PER_CREDIT: USD per 1,000 credits. Default 0.30 (free/Creator PAYG rate).
+        # ELEVENLABS_COST_PER_1K_CHARS: USD per 1,000 characters. Default 0.30 (free/Creator PAYG rate).
         # Check your rate at elevenlabs.io/app/billing → Usage based billing.
-        cost_per_1k = float(os.environ.get("ELEVENLABS_COST_PER_CREDIT", "0.30"))
-        total_chars = (
-            len(result.overview)
-            + sum(len(c.title) + len(c.script) for c in chapters)
-            + len(result.closing)
-        )
+        _DEFAULT_COST = "0.30"
+        raw_cost = os.environ.get("ELEVENLABS_COST_PER_1K_CHARS", _DEFAULT_COST)
+        try:
+            cost_per_1k = float(raw_cost)
+        except ValueError:
+            logger.warning("Invalid ELEVENLABS_COST_PER_1K_CHARS=%r — using default %s", raw_cost, _DEFAULT_COST)
+            cost_per_1k = float(_DEFAULT_COST)
+        total_chars = len(result.overview) + sum(len(c.title) + len(c.script) for c in chapters) + len(result.closing)
         estimated_cost = total_chars / 1000 * cost_per_1k
         logger.info(
-            "Checking ElevenLabs quota (%d credits needed, ~$%.4f at $%.2f/1k credits)...",
-            total_chars, estimated_cost, cost_per_1k,
+            "Checking ElevenLabs quota (%d chars needed, ~$%.4f at $%.2f/1k chars)...",
+            total_chars,
+            estimated_cost,
+            cost_per_1k,
         )
         try:
             check_quota(total_chars)
@@ -169,14 +170,10 @@ def main() -> None:
             progress.advance(tts_task)
 
         try:
-            overview_path, closing_path = synthesise_framing(
-                result.overview, result.closing, work_dir, lang=lang
-            )
+            overview_path, closing_path = synthesise_framing(result.overview, result.closing, work_dir, lang=lang)
             progress.advance(tts_task)
             progress.advance(tts_task)
-            chapter_paths = synthesise_chapters(
-                chapters, work_dir, lang=lang, on_chapter_done=on_chapter_done
-            )
+            chapter_paths = synthesise_chapters(chapters, work_dir, lang=lang, on_chapter_done=on_chapter_done)
         except TTSFailed as exc:
             logger.error("TTS failed: %s", exc)
             sys.exit(1)
@@ -198,6 +195,9 @@ def main() -> None:
         total_cost = transcription_cost + llm_cost + estimated_cost
         logger.info(
             "Cost summary — transcription: ~$%.4f | LLM: ~$%.4f | TTS: ~$%.4f | total: ~$%.4f",
-            transcription_cost, llm_cost, estimated_cost, total_cost,
+            transcription_cost,
+            llm_cost,
+            estimated_cost,
+            total_cost,
         )
         logger.info("Done: %s", output_path)

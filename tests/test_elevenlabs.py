@@ -4,12 +4,11 @@ All tests mock the ElevenLabs client; no real API calls are made.
 """
 
 import json
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
-from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
+from briefcast.errors import QuotaExceeded, TTSFailed
 from briefcast.models import Chapter
 
 PATCH_CLIENT = "briefcast.tools.elevenlabs._get_client"
@@ -78,7 +77,7 @@ def test_synthesise_chapters_uses_ssml_break_between_title_and_script(tmp_path):
 
 def test_synthesise_chapters_uses_correct_voice_and_model(tmp_path, monkeypatch):
     """EN voice ID and model ID match configured constants (env var cleared to test fallback)."""
-    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_IDS, _TTS_MODEL
+    from briefcast.tools.elevenlabs import _TTS_MODEL, _VOICE_IDS, synthesise_chapters
 
     monkeypatch.delenv("ELEVENLABS_VOICE_EN", raising=False)
     client = _make_client()
@@ -178,8 +177,9 @@ def test_synthesise_chapters_allows_spoken_chars_exactly_2500(tmp_path):
 
 def test_synthesise_chapters_retries_on_api_error_and_raises_tts_failed(tmp_path):
     """Transient ApiError causes retries; after 4 attempts total, TTSFailed is raised."""
-    from briefcast.tools.elevenlabs import synthesise_chapters
     from elevenlabs.core import ApiError
+
+    from briefcast.tools.elevenlabs import synthesise_chapters
 
     client = MagicMock()
     client.text_to_speech.convert.side_effect = ApiError(status_code=500, body="server error")
@@ -194,8 +194,9 @@ def test_synthesise_chapters_retries_on_api_error_and_raises_tts_failed(tmp_path
 
 def test_synthesise_chapters_raises_quota_exceeded_on_quota_error(tmp_path):
     """A quota_exceeded ApiError raises QuotaExceeded immediately (non-retryable)."""
-    from briefcast.tools.elevenlabs import synthesise_chapters
     from elevenlabs.core import ApiError
+
+    from briefcast.tools.elevenlabs import synthesise_chapters
 
     quota_error = ApiError(status_code=401, body={"detail": {"status": "quota_exceeded"}})
     client = MagicMock()
@@ -210,7 +211,7 @@ def test_synthesise_chapters_raises_quota_exceeded_on_quota_error(tmp_path):
 
 def test_synthesise_chapters_uses_en_voice_by_default(tmp_path, monkeypatch):
     """lang='EN' selects the EN fallback voice ID (env var cleared to test fallback)."""
-    from briefcast.tools.elevenlabs import synthesise_chapters, _VOICE_IDS
+    from briefcast.tools.elevenlabs import _VOICE_IDS, synthesise_chapters
 
     monkeypatch.delenv("ELEVENLABS_VOICE_EN", raising=False)
     client = _make_client()
@@ -256,9 +257,7 @@ def test_check_quota_raises_when_insufficient(monkeypatch):
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
-    client.user.subscription.get.return_value = MagicMock(
-        character_count=9500, character_limit=10000
-    )
+    client.user.subscription.get.return_value = MagicMock(character_count=9500, character_limit=10000)
 
     with patch(PATCH_CLIENT, return_value=client):
         with pytest.raises(QuotaExceeded, match="500.*available.*1000.*needed"):
@@ -269,9 +268,7 @@ def test_check_quota_passes_when_sufficient(monkeypatch):
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
-    client.user.subscription.get.return_value = MagicMock(
-        character_count=5000, character_limit=10000
-    )
+    client.user.subscription.get.return_value = MagicMock(character_count=5000, character_limit=10000)
 
     with patch(PATCH_CLIENT, return_value=client):
         check_quota(4000)  # should not raise
@@ -281,9 +278,7 @@ def test_check_quota_passes_when_exactly_enough(monkeypatch):
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
-    client.user.subscription.get.return_value = MagicMock(
-        character_count=5000, character_limit=10000
-    )
+    client.user.subscription.get.return_value = MagicMock(character_count=5000, character_limit=10000)
 
     with patch(PATCH_CLIENT, return_value=client):
         check_quota(5000)  # should not raise
@@ -357,8 +352,9 @@ def test_transcribe_calls_api_and_writes_cache(tmp_path):
 
 
 def test_transcribe_retries_on_transient_api_error(tmp_path):
-    from briefcast.tools.elevenlabs import transcribe
     from elevenlabs.core import ApiError
+
+    from briefcast.tools.elevenlabs import transcribe
 
     audio_file = tmp_path / "audio.webm"
     audio_file.write_bytes(b"AUDIO")
@@ -379,8 +375,9 @@ def test_transcribe_retries_on_transient_api_error(tmp_path):
 
 
 def test_transcribe_raises_quota_exceeded_immediately(tmp_path):
-    from briefcast.tools.elevenlabs import transcribe
     from elevenlabs.core import ApiError
+
+    from briefcast.tools.elevenlabs import transcribe
 
     audio_file = tmp_path / "audio.webm"
     audio_file.write_bytes(b"AUDIO")
@@ -424,9 +421,7 @@ def test_synthesise_chapters_calls_on_chapter_done_for_cached_chapters(tmp_path)
     client = _make_client()
 
     with patch(PATCH_CLIENT, return_value=client):
-        synthesise_chapters(
-            [_make_chapter()], tmp_path, on_chapter_done=lambda i: done_calls.append(i)
-        )
+        synthesise_chapters([_make_chapter()], tmp_path, on_chapter_done=lambda i: done_calls.append(i))
 
     assert done_calls == [0]
 

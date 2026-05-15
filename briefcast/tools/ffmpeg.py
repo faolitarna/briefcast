@@ -21,13 +21,19 @@ def concat_to_m4a(audio_paths: list[Path], output_path: Path) -> Path:
         input_flags += ["-i", str(p)]
 
     cmd = [
-        "ffmpeg", "-y",
+        "ffmpeg",
+        "-y",
         *input_flags,
-        "-filter_complex", filter_complex,
-        "-map", "[out]",
-        "-c:a", "aac",
-        "-b:a", "128k",
-        "-ar", "44100",
+        "-filter_complex",
+        filter_complex,
+        "-map",
+        "[out]",
+        "-c:a",
+        "aac",
+        "-b:a",
+        "128k",
+        "-ar",
+        "44100",
         str(output_path),
     ]
 
@@ -36,9 +42,7 @@ def concat_to_m4a(audio_paths: list[Path], output_path: Path) -> Path:
     except subprocess.TimeoutExpired as e:
         raise AssembleFailed("ffmpeg timed out after 300s") from e
     if result.returncode != 0:
-        raise AssembleFailed(
-            f"ffmpeg exited {result.returncode}: {result.stderr[-500:]}"
-        )
+        raise AssembleFailed(f"ffmpeg exited {result.returncode}: {result.stderr[-500:]}")
 
     return output_path
 
@@ -58,14 +62,9 @@ def _build_filter(n: int) -> str:
     parts: list[str] = []
     for i in range(n - 1):
         # asetpts=PTS-STARTPTS resets timestamps after atrim; without it, concat produces gaps.
-        parts.append(
-            f"anullsrc=r=44100:cl=stereo,atrim=duration=1.5,asetpts=PTS-STARTPTS[sil{i}]"
-        )
+        parts.append(f"anullsrc=r=44100:cl=stereo,atrim=duration=1.5,asetpts=PTS-STARTPTS[sil{i}]")
 
-    concat_inputs = "".join(
-        f"[{i}:a][sil{i}]" if i < n - 1 else f"[{i}:a]"
-        for i in range(n)
-    )
+    concat_inputs = "".join(f"[{i}:a][sil{i}]" if i < n - 1 else f"[{i}:a]" for i in range(n))
     # N chapters interleaved with N-1 silence gaps = 2N-1 total segments for concat.
     n_segments = 2 * n - 1
     parts.append(f"{concat_inputs}concat=n={n_segments}:v=0:a=1[acat]")

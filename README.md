@@ -97,7 +97,7 @@ cp .env.template .env
 | `ELEVENLABS_VOICE_EN` | No | ElevenLabs voice ID for English output. Has a built-in fallback so this is optional — override to use your preferred voice. Find voice IDs at elevenlabs.io/app/voice-library. |
 | `ELEVENLABS_VOICE_PL` | Yes (for PL) | ElevenLabs voice ID for Polish output. Required when `--lang PL` is used; no built-in fallback for Polish. |
 | `ELEVENLABS_VOICE_DE` | Yes (for DE) | ElevenLabs voice ID for German output. Required when `--lang DE` is used; no built-in fallback for German. |
-| `ELEVENLABS_COST_PER_CREDIT` | No | USD per 1,000 ElevenLabs TTS credits, used only for cost estimates printed in the log. Does not affect API behaviour. Default is `0.30` (Free/Creator PAYG rate). Common rates: Creator=0.30, Pro=0.24, Scale=0.18, Business=0.12. Check your exact rate at elevenlabs.io/app/billing under "Usage based billing". |
+| `ELEVENLABS_COST_PER_1K_CHARS` | No | USD per 1,000 TTS characters, used only for cost estimates printed in the log. Does not affect API behaviour. Default is `0.30` (Free/Creator PAYG rate). Common rates: Creator=0.30, Pro=0.24, Scale=0.18, Business=0.12. Check your exact rate at elevenlabs.io/app/billing under "Usage based billing". |
 | `ELEVENLABS_SCRIBE_COST_PER_HOUR` | No | USD per hour of audio transcribed via Scribe v2, used only for cost estimates in the log. Default is `0.22`. Check current rate at elevenlabs.io/pricing/api. |
 | `LOG_LEVEL` | No | Controls log verbosity. `DEBUG` shows cache hits, retry waits, and per-chapter TTS details. `INFO` (default) shows pipeline progress. `WARNING` is silent on success. `ERROR` shows fatal errors only. |
 

@@ -11,10 +11,10 @@ from briefcast.errors import LLMFailed
 from briefcast.tools.llm import _DEFAULT_MODEL, _REASONING_EFFORT, call_llm
 from briefcast.tools.retry import _DEFAULT_WAITS as _RETRY_WAITS
 
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
 
 def _make_response(content: str) -> MagicMock:
     """Build a minimal litellm response mock."""
@@ -27,6 +27,7 @@ def _make_response(content: str) -> MagicMock:
 # Success path
 # ---------------------------------------------------------------------------
 
+
 def test_call_llm_returns_content_on_first_attempt(monkeypatch):
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hello"}]
@@ -35,9 +36,7 @@ def test_call_llm_returns_content_on_first_attempt(monkeypatch):
         result = call_llm(messages)
 
     assert result == "world"
-    mock_completion.assert_called_once_with(
-        model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT
-    )
+    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT)
 
 
 def test_call_llm_returns_empty_string_as_is():
@@ -64,6 +63,7 @@ def test_call_llm_returns_empty_string_when_content_is_none():
 # ---------------------------------------------------------------------------
 # Model resolution: argument → env var → default
 # ---------------------------------------------------------------------------
+
 
 def test_call_llm_uses_explicit_model_argument(monkeypatch):
     monkeypatch.delenv("LLM_MODEL", raising=False)
@@ -96,9 +96,7 @@ def test_call_llm_falls_back_to_default_when_no_env_or_argument(monkeypatch):
         mock_completion.return_value = _make_response("ok")
         call_llm(messages)
 
-    mock_completion.assert_called_once_with(
-        model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT
-    )
+    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT)
 
 
 def test_explicit_model_overrides_env_var(monkeypatch):
@@ -116,6 +114,7 @@ def test_explicit_model_overrides_env_var(monkeypatch):
 # ---------------------------------------------------------------------------
 # Retry behaviour
 # ---------------------------------------------------------------------------
+
 
 def test_call_llm_retries_on_failure_and_succeeds(monkeypatch):
     """Fails twice, succeeds on third attempt — no LLMFailed raised."""

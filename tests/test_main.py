@@ -6,14 +6,21 @@ All external calls are patched. Log output captured via _LogCapture handler.
 
 import hashlib
 import logging
+import os
 import runpy
-import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-import pytest
-
-from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFailed, NoHighlightsFound, QuotaExceeded, TranscriptionFailed, TTSFailed
+from briefcast.errors import (
+    AssembleFailed,
+    DownloadFailed,
+    InvalidURL,
+    LLMFailed,
+    NoHighlightsFound,
+    QuotaExceeded,
+    TranscriptionFailed,
+    TTSFailed,
+)
 from briefcast.models import Chapter, ExtractionResult
 
 _MAIN = str(Path(__file__).parent.parent / "main.py")
@@ -174,7 +181,7 @@ def test_no_highlights_found_prints_reason():
         argv=["https://youtu.be/abc"],
         mock_extract=MagicMock(side_effect=NoHighlightsFound("transcript too generic")),
     )
-    assert any("No highlights found: transcript too generic" in l for l in lines)
+    assert any("No highlights found: transcript too generic" in line for line in lines)
 
 
 def test_no_highlights_found_exits_0():
@@ -195,7 +202,7 @@ def test_llm_failed_prints_reason():
         argv=["https://youtu.be/abc"],
         mock_extract=MagicMock(side_effect=LLMFailed("upstream 503")),
     )
-    assert any("Extraction failed: upstream 503" in l for l in lines)
+    assert any("Extraction failed: upstream 503" in line for line in lines)
 
 
 def test_llm_failed_exits_1():
@@ -216,7 +223,7 @@ def test_tts_failed_prints_reason():
         argv=["https://youtu.be/abc"],
         mock_synthesise=MagicMock(side_effect=TTSFailed("ElevenLabs 500")),
     )
-    assert any("TTS failed: ElevenLabs 500" in l for l in lines)
+    assert any("TTS failed: ElevenLabs 500" in line for line in lines)
 
 
 def test_tts_failed_exits_1():
@@ -237,7 +244,7 @@ def test_assemble_failed_prints_reason():
         argv=["https://youtu.be/abc"],
         mock_assemble=MagicMock(side_effect=AssembleFailed("ffmpeg exited 1: bad codec")),
     )
-    assert any("Assembly failed: ffmpeg exited 1: bad codec" in l for l in lines)
+    assert any("Assembly failed: ffmpeg exited 1: bad codec" in line for line in lines)
 
 
 def test_assemble_failed_exits_1():
@@ -462,3 +469,22 @@ def test_no_trim_flag_passes_none_to_download():
     )
     _, call_kwargs = mock_download.call_args
     assert call_kwargs.get("trim_seconds") is None
+
+
+def test_trim_zero_logs_trimming_message():
+    """--trim 0 should still log the trimming message (0 is not None)."""
+    lines, _ = _run_main(argv=["https://youtu.be/abc", "--trim", "0"])
+    assert any("Trimming" in line for line in lines)
+
+
+# ---------------------------------------------------------------------------
+# ELEVENLABS_COST_PER_1K_CHARS env var validation
+# ---------------------------------------------------------------------------
+
+
+def test_invalid_cost_env_var_uses_default():
+    """Bad ELEVENLABS_COST_PER_1K_CHARS value logs warning and uses default."""
+    with patch.dict(os.environ, {"ELEVENLABS_COST_PER_1K_CHARS": "not-a-number"}):
+        lines, code = _run_main(argv=["https://youtu.be/abc"])
+        assert code is None or code == 0
+        assert any("Invalid" in line and "ELEVENLABS_COST_PER_1K_CHARS" in line for line in lines)

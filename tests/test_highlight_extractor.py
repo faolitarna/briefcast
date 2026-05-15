@@ -4,7 +4,6 @@ All tests mock call_llm; no real API calls are made.
 """
 
 import json
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -20,19 +19,23 @@ _VALID_CHAPTER = {
     "reasoning": "Concrete technique with a named method and clear action.",
 }
 
-_VALID_LLM_RESPONSE = json.dumps({
-    "overview": "A discussion about productivity techniques.",
-    "closing": "The conversation ends with a call to action.",
-    "chapters": [_VALID_CHAPTER],
-})
+_VALID_LLM_RESPONSE = json.dumps(
+    {
+        "overview": "A discussion about productivity techniques.",
+        "closing": "The conversation ends with a call to action.",
+        "chapters": [_VALID_CHAPTER],
+    }
+)
 
 
 def _make_llm_response(chapters: list[dict]) -> str:
-    return json.dumps({
-        "overview": "Overview text.",
-        "closing": "Closing text.",
-        "chapters": chapters,
-    })
+    return json.dumps(
+        {
+            "overview": "Overview text.",
+            "closing": "Closing text.",
+            "chapters": chapters,
+        }
+    )
 
 
 # ---------------------------------------------------------------------------

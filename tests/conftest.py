@@ -4,8 +4,9 @@ Fixtures defined here are automatically available in every test file —
 pytest discovers this file by convention (no imports needed).
 """
 
-import pytest
 from unittest.mock import MagicMock
+
+import pytest
 
 
 @pytest.fixture
