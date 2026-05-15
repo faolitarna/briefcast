@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import logging
 import sys
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from dotenv import load_dotenv
 
 load_dotenv()  # load .env before any SDK imports read env vars
 
+from briefcast.logging_config import console, setup_logging
 from briefcast.errors import (
     AssembleFailed,
     DownloadFailed,
@@ -21,6 +23,9 @@ from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, transcr
 from briefcast.tools.highlight_extractor import extract
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.youtube import download_audio
+from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
+
+logger = logging.getLogger(__name__)
 
 _LANG_NAMES = {"EN": "English", "PL": "Polish", "DE": "German"}
 # ElevenLabs Scribe returns ISO 639-2 codes (e.g. "pol"); pipeline uses 2-letter codes.
@@ -31,17 +36,25 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="briefcast", add_help=True)
     parser.add_argument("url", nargs="?")
     parser.add_argument("--lang", choices=list(_LANG_NAMES), default=None)
-    parser.add_argument("--trim", type=int, default=None, metavar="SECONDS", help="Trim input audio to N seconds (for development)")
+    parser.add_argument(
+        "--trim",
+        type=int,
+        default=None,
+        metavar="SECONDS",
+        help="Trim input audio to N seconds (useful for quick iteration)",
+    )
     args = parser.parse_args()
 
+    setup_logging()
+
     if not args.url:
-        print("Usage: briefcast <youtube-url> [--lang EN|PL|DE]")
+        logger.info("Usage: briefcast <youtube-url> [--lang EN|PL|DE] [--trim SECONDS]")
         sys.exit(1)
 
     url = args.url
 
     if args.trim:
-        print(f"[DEV] Trimming to {args.trim}s")
+        logger.info("Trimming audio to %ds", args.trim)
 
     # Hash avoids filesystem-unsafe chars from URLs; 16 hex chars = low collision risk.
     url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]
@@ -49,74 +62,112 @@ def main() -> None:
     work_dir = Path("tmp") / url_hash
     work_dir.mkdir(parents=True, exist_ok=True)
 
-    print(f"Downloading: {url}")
-    try:
-        path = download_audio(url, work_dir, trim_seconds=args.trim)
-    except InvalidURL as exc:
-        print(f"Invalid URL: {exc}")
-        sys.exit(1)
-    except DownloadFailed as exc:
-        print(f"Download failed: {exc}")
-        sys.exit(1)
-    print(f"Saved to: {path}")
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[progress.description]{task.description}"),
+        BarColumn(),
+        TaskProgressColumn(),
+        TimeRemainingColumn(),
+        console=console,
+        transient=False,
+    ) as progress:
 
-    print("Transcribing...")
-    try:
-        transcript = transcribe(path)
-    except TranscriptionFailed as exc:
-        print(f"Transcription failed: {exc}")
-        sys.exit(1)
-    except QuotaExceeded as exc:
-        print(f"Quota exceeded: {exc}")
-        sys.exit(1)
-    word_count = sum(
-        1 for w in transcript.get("words", []) if w.get("type") == "word"
-    )
-    raw_lang = transcript.get("language_code", "").upper()
-    input_lang = _ISO3_TO_LANG.get(raw_lang, raw_lang)
-    print(f"Done — language: {transcript.get('language_code')}, words: {word_count}")
+        # --- Download ---
+        logger.info("Downloading: %s", url)
+        dl_task = progress.add_task("Downloading...", total=None)
 
-    if input_lang not in _LANG_NAMES:
-        print(f"Unsupported input language: '{raw_lang}'. Supported: {', '.join(_LANG_NAMES)}")
-        sys.exit(1)
+        def on_progress(pct: float, spd: str, eta: str) -> None:
+            progress.update(dl_task, total=100, completed=pct, description=f"Downloading... {spd}  ETA {eta}")
 
-    # Default output language = detected input language (e.g. Polish podcast → Polish highlights).
-    lang = args.lang or input_lang
+        try:
+            path = download_audio(url, work_dir, trim_seconds=args.trim, on_progress=on_progress)
+        except InvalidURL as exc:
+            logger.error("Invalid URL: %s", exc)
+            sys.exit(1)
+        except DownloadFailed as exc:
+            logger.error("Download failed: %s", exc)
+            sys.exit(1)
+        progress.update(dl_task, total=100, completed=100, description="Downloaded")
+        logger.info("Saved to: %s", path)
 
-    print("Extracting highlights...")
-    try:
-        chapters = extract(
-            transcript["text"],
-            work_dir / f"chapters_{lang.lower()}.json",
-            output_language=_LANG_NAMES[lang],
+        # --- Transcribe ---
+        logger.info("Transcribing...")
+        tr_task = progress.add_task("Transcribing...", total=None)
+        try:
+            transcript = transcribe(path)
+        except TranscriptionFailed as exc:
+            logger.error("Transcription failed: %s", exc)
+            sys.exit(1)
+        except QuotaExceeded as exc:
+            logger.error("Quota exceeded: %s", exc)
+            sys.exit(1)
+        progress.update(tr_task, total=1, completed=1, description="Transcribed")
+        word_count = sum(
+            1 for w in transcript.get("words", []) if w.get("type") == "word"
         )
-    except NoHighlightsFound as exc:
-        print(f"No highlights found: {exc}")
-        sys.exit(0)
-    except LLMFailed as exc:
-        print(f"Extraction failed: {exc}")
-        sys.exit(1)
+        raw_lang = transcript.get("language_code", "").upper()
+        input_lang = _ISO3_TO_LANG.get(raw_lang, raw_lang)
+        logger.info("Done — language: %s, words: %d", transcript.get("language_code"), word_count)
 
-    total_chars = sum(len(c.title) + len(c.script) for c in chapters)
-    print(f"Checking ElevenLabs quota ({total_chars} chars needed)...")
-    try:
-        check_quota(total_chars)
-    except QuotaExceeded as exc:
-        print(f"Quota exceeded: {exc}")
-        sys.exit(1)
+        if input_lang not in _LANG_NAMES:
+            logger.error(
+                "Unsupported input language: '%s'. Supported: %s",
+                raw_lang,
+                ", ".join(_LANG_NAMES),
+            )
+            sys.exit(1)
 
-    print(f"Synthesising {len(chapters)} chapter(s)...")
-    try:
-        chapter_paths = synthesise_chapters(chapters, work_dir, lang=lang)
-    except TTSFailed as exc:
-        print(f"TTS failed: {exc}")
-        sys.exit(1)
+        # Default output language = detected input language.
+        lang = args.lang or input_lang
 
-    print("Assembling audio...")
-    try:
-        output_path = concat_to_m4a(chapter_paths, work_dir / f"output_{lang.lower()}.m4a")
-    except AssembleFailed as exc:
-        print(f"Assembly failed: {exc}")
-        sys.exit(1)
+        # --- Extract highlights ---
+        logger.info("Extracting highlights...")
+        try:
+            chapters = extract(
+                transcript["text"],
+                work_dir / f"chapters_{lang.lower()}.json",
+                output_language=_LANG_NAMES[lang],
+            )
+        except NoHighlightsFound as exc:
+            logger.info("No highlights found: %s", exc)
+            sys.exit(0)
+        except LLMFailed as exc:
+            logger.error("Extraction failed: %s", exc)
+            sys.exit(1)
 
-    print(f"Done: {output_path}")
+        # --- Quota check ---
+        total_chars = sum(len(c.title) + len(c.script) for c in chapters)
+        logger.info("Checking ElevenLabs quota (%d chars needed)...", total_chars)
+        try:
+            check_quota(total_chars)
+        except QuotaExceeded as exc:
+            logger.error("Quota exceeded: %s", exc)
+            sys.exit(1)
+
+        # --- TTS ---
+        logger.info("Synthesising %d chapter(s)...", len(chapters))
+        tts_task = progress.add_task("Synthesising chapters...", total=len(chapters))
+
+        def on_chapter_done(i: int) -> None:
+            progress.advance(tts_task)
+
+        try:
+            chapter_paths = synthesise_chapters(
+                chapters, work_dir, lang=lang, on_chapter_done=on_chapter_done
+            )
+        except TTSFailed as exc:
+            logger.error("TTS failed: %s", exc)
+            sys.exit(1)
+        progress.update(tts_task, description="Chapters synthesised")
+
+        # --- Assemble ---
+        logger.info("Assembling audio...")
+        try:
+            output_path = concat_to_m4a(
+                chapter_paths, work_dir / f"output_{lang.lower()}.m4a"
+            )
+        except AssembleFailed as exc:
+            logger.error("Assembly failed: %s", exc)
+            sys.exit(1)
+
+        logger.info("Done: %s", output_path)

@@ -1,9 +1,12 @@
+import logging
 import os
 
 import litellm
 
 from briefcast.errors import LLMFailed
 from briefcast.tools.retry import retry_call
+
+logger = logging.getLogger(__name__)
 
 # "responses/" prefix = OpenAI Responses API, which supports reasoning_effort.
 _DEFAULT_MODEL = "openai/responses/gpt-5.4-mini"
@@ -43,4 +46,10 @@ def call_llm(messages: list[dict], model: str | None = None) -> str:
         except Exception as e:
             raise LLMFailed(f"LLM call failed: {e}") from e
 
-    return retry_call(_call, (LLMFailed,))
+    return retry_call(
+        _call,
+        (LLMFailed,),
+        on_retry=lambda attempt, wait, exc: logger.warning(
+            "LLM retrying in %ds (attempt %d): %s", wait, attempt, exc
+        ),
+    )

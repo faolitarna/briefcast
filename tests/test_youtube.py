@@ -244,3 +244,69 @@ def test_no_trim_by_default(tmp_path, make_ydl_context):
         download_audio(FAKE_URL, work_dir=tmp_path)
 
     mock_trim.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# _make_progress_hook — pure function
+# ---------------------------------------------------------------------------
+
+def test_make_progress_hook_calls_on_progress_when_downloading():
+    from briefcast.tools.youtube import _make_progress_hook
+
+    calls = []
+    hook = _make_progress_hook(lambda pct, spd, eta: calls.append((pct, spd, eta)))
+
+    hook({
+        "status": "downloading",
+        "downloaded_bytes": 500,
+        "total_bytes": 1000,
+        "speed": 1024 * 1024,
+        "eta": 30,
+    })
+
+    assert len(calls) == 1
+    assert calls[0][0] == pytest.approx(50.0)
+    assert "MiB/s" in calls[0][1]
+    assert calls[0][2] == "30s"
+
+
+def test_make_progress_hook_handles_unknown_total():
+    from briefcast.tools.youtube import _make_progress_hook
+
+    calls = []
+    hook = _make_progress_hook(lambda pct, spd, eta: calls.append(pct))
+
+    hook({"status": "downloading", "downloaded_bytes": 100, "total_bytes": 0, "speed": None, "eta": None})
+
+    assert calls[0] == pytest.approx(0.0)
+
+
+def test_make_progress_hook_does_nothing_without_callback():
+    from briefcast.tools.youtube import _make_progress_hook
+
+    hook = _make_progress_hook(None)
+    hook({"status": "downloading", "downloaded_bytes": 100, "total_bytes": 1000})
+
+
+def test_make_progress_hook_ignores_non_downloading_status():
+    from briefcast.tools.youtube import _make_progress_hook
+
+    calls = []
+    hook = _make_progress_hook(lambda pct, spd, eta: calls.append(pct))
+
+    hook({"status": "finished"})
+
+    assert calls == []
+
+
+def test_download_audio_accepts_on_progress_param(tmp_path, make_ydl_context):
+    from briefcast.tools.youtube import download_audio
+
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
+    ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
+
+    with patch(PATCH_TARGET, return_value=ctx):
+        result = download_audio(FAKE_URL, work_dir=tmp_path, on_progress=lambda p, s, e: None)
+
+    assert result == expected_path

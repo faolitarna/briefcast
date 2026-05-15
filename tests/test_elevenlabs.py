@@ -382,3 +382,49 @@ def test_transcribe_raises_quota_exceeded_immediately(tmp_path):
             transcribe(audio_file)
 
     assert client.speech_to_text.convert.call_count == 1
+
+
+# ---------------------------------------------------------------------------
+# on_chapter_done callback
+# ---------------------------------------------------------------------------
+
+
+def test_synthesise_chapters_calls_on_chapter_done_after_each_chapter(tmp_path):
+    """on_chapter_done(i) called once per chapter after synthesis."""
+    from briefcast.tools.elevenlabs import synthesise_chapters
+
+    chapters = [_make_chapter(title="Alpha"), _make_chapter(title="Beta")]
+    client = _make_client()
+    done_calls: list[int] = []
+
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise_chapters(chapters, tmp_path, on_chapter_done=lambda i: done_calls.append(i))
+
+    assert done_calls == [0, 1]
+
+
+def test_synthesise_chapters_calls_on_chapter_done_for_cached_chapters(tmp_path):
+    """on_chapter_done(i) called even when chapter is served from cache."""
+    from briefcast.tools.elevenlabs import synthesise_chapters
+
+    (tmp_path / "ch_0_en.mp3").write_bytes(b"CACHED")
+    done_calls: list[int] = []
+    client = _make_client()
+
+    with patch(PATCH_CLIENT, return_value=client):
+        synthesise_chapters(
+            [_make_chapter()], tmp_path, on_chapter_done=lambda i: done_calls.append(i)
+        )
+
+    assert done_calls == [0]
+
+
+def test_synthesise_chapters_works_without_on_chapter_done(tmp_path):
+    """on_chapter_done defaults to None — no crash when omitted."""
+    from briefcast.tools.elevenlabs import synthesise_chapters
+
+    client = _make_client()
+    with patch(PATCH_CLIENT, return_value=client):
+        paths = synthesise_chapters([_make_chapter()], tmp_path)
+
+    assert len(paths) == 1

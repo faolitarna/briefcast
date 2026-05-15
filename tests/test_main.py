@@ -1,10 +1,11 @@
-"""Tests for main.py — Phase 3 pipeline wiring.
+"""Tests for main.py — pipeline wiring.
 
 Strategy: run main.py via runpy.run_path so the __main__ guard fires naturally.
-All external calls are patched. Chapter printing is gone — output is now audio.
+All external calls are patched. Log output captured via _LogCapture handler.
 """
 
 import hashlib
+import logging
 import runpy
 import sys
 from pathlib import Path
@@ -16,6 +17,23 @@ from briefcast.errors import AssembleFailed, DownloadFailed, InvalidURL, LLMFail
 from briefcast.models import Chapter
 
 _MAIN = str(Path(__file__).parent.parent / "main.py")
+
+
+# ---------------------------------------------------------------------------
+# Log capture helper
+# ---------------------------------------------------------------------------
+
+
+class _LogCapture(logging.Handler):
+    """Captures log records from the briefcast logger during _run_main calls."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.DEBUG)
+        self.setFormatter(logging.Formatter("%(message)s"))
+        self.messages: list[str] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.messages.append(self.format(record))
 
 
 # ---------------------------------------------------------------------------
@@ -44,7 +62,8 @@ def _run_main(
 ):
     """Execute main.py under __main__ with all external dependencies patched.
 
-    Returns (stdout_lines, exit_code) where exit_code is None for a clean exit.
+    Returns (log_lines, exit_code) where exit_code is None for a clean exit.
+    log_lines captures all INFO+ messages from the briefcast logger.
     """
     transcript_stub = {
         "text": "some transcript text",
@@ -58,28 +77,34 @@ def _run_main(
     sy = mock_synthesise or MagicMock(return_value=[Path("/tmp/ch_0.mp3")])
     asm = mock_assemble or MagicMock(return_value=Path("/tmp/output.m4a"))
 
-    captured = []
+    log_capture = _LogCapture()
+    briefcast_logger = logging.getLogger("briefcast")
+    briefcast_logger.addHandler(log_capture)
+    briefcast_logger.setLevel(logging.DEBUG)
 
-    def fake_print(*args, **kwargs):
-        captured.append(" ".join(str(a) for a in args))
+    exit_code = None
+    try:
+        with (
+            patch("sys.argv", ["main.py"] + list(argv)),
+            patch("briefcast.cli.download_audio", dl),
+            patch("briefcast.cli.transcribe", tr),
+            patch("briefcast.cli.extract", ex),
+            patch("briefcast.cli.synthesise_chapters", sy),
+            patch("briefcast.cli.concat_to_m4a", asm),
+            patch("briefcast.cli.check_quota", mock_check_quota or MagicMock()),
+            patch("pathlib.Path.mkdir"),
+            patch("briefcast.cli.setup_logging"),
+            patch("briefcast.cli.Progress"),
+        ):
+            try:
+                runpy.run_path(_MAIN, run_name="__main__")
+            except SystemExit as exc:
+                exit_code = exc.code
+    finally:
+        briefcast_logger.removeHandler(log_capture)
+        briefcast_logger.setLevel(logging.NOTSET)
 
-    with (
-        patch("sys.argv", ["main.py"] + list(argv)),
-        patch("briefcast.cli.download_audio", dl),
-        patch("briefcast.cli.transcribe", tr),
-        patch("briefcast.cli.extract", ex),
-        patch("briefcast.cli.synthesise_chapters", sy),
-        patch("briefcast.cli.concat_to_m4a", asm),
-        patch("briefcast.cli.check_quota", mock_check_quota or MagicMock()),
-        patch("builtins.print", fake_print),
-        patch("pathlib.Path.mkdir"),
-    ):
-        try:
-            runpy.run_path(_MAIN, run_name="__main__")
-        except SystemExit as exc:
-            return captured, exc.code
-
-    return captured, None
+    return log_capture.messages, exit_code
 
 
 # ---------------------------------------------------------------------------
@@ -216,7 +241,7 @@ def test_assemble_failed_exits_1():
 
 
 # ---------------------------------------------------------------------------
-# Successful run → prints output path + exits 0
+# Successful run → logs output path + exits 0
 # ---------------------------------------------------------------------------
 
 
@@ -323,7 +348,7 @@ def test_unsupported_input_language_exits_1():
 
 
 def test_unsupported_input_language_prints_error():
-    """Unsupported input language prints a message containing the detected code."""
+    """Unsupported input language logs a message containing the detected code."""
     lines, _ = _run_main(
         argv=["https://youtu.be/abc"],
         transcript_language_code="es",

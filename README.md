@@ -98,6 +98,7 @@ cp .env.template .env
 | `ELEVENLABS_VOICE_EN` | No | ElevenLabs voice ID for English output (has built-in fallback) |
 | `ELEVENLABS_VOICE_PL` | Yes (for PL) | ElevenLabs voice ID for Polish output |
 | `ELEVENLABS_VOICE_DE` | Yes (for DE) | ElevenLabs voice ID for German output |
+| `LOG_LEVEL` | No | Logging verbosity: `DEBUG`, `INFO` (default), `WARNING`, `ERROR` |
 
 ## Usage
 
@@ -120,8 +121,11 @@ uv run briefcast "https://www.youtube.com/watch?v=abc123"
 # English podcast, Polish output
 uv run briefcast "https://www.youtube.com/watch?v=abc123" --lang PL
 
-# Trim input to 2 minutes (for faster development iteration)
+# Trim input to 2 minutes
 uv run briefcast "https://www.youtube.com/watch?v=abc123" --trim 120
+
+# Show verbose debug output (cache hits, retry detail)
+LOG_LEVEL=DEBUG uv run briefcast "https://www.youtube.com/watch?v=abc123"
 ```
 
 ## Troubleshooting

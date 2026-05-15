@@ -1,6 +1,8 @@
 import base64
 import json
+import logging
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 from elevenlabs import ElevenLabs
@@ -10,6 +12,8 @@ from elevenlabs.types.export_options import ExportOptions_SegmentedJson, ExportO
 from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
 from briefcast.models import Chapter
 from briefcast.tools.retry import retry_call
+
+logger = logging.getLogger(__name__)
 
 _client: ElevenLabs | None = None
 
@@ -44,11 +48,7 @@ def _get_client() -> ElevenLabs:
 
 
 def _is_quota_exceeded(error: ApiError) -> bool:
-    """Distinguish quota exhaustion (non-retryable) from rate limiting (retryable).
-
-    ElevenLabs returns quota errors as body: {"detail": {"status": "quota_exceeded", ...}}
-    with status_code 401 (not 429).
-    """
+    """Distinguish quota exhaustion (non-retryable) from rate limiting (retryable)."""
     body = getattr(error, "body", None)
     if isinstance(body, dict):
         detail = body.get("detail", {})
@@ -120,19 +120,27 @@ def transcribe(audio_path: str | Path) -> dict:
         except (ConnectionError, TimeoutError) as e:
             raise TranscriptionFailed(str(e)) from e
 
-    def _on_retry(attempt: int, wait: int, error: Exception) -> None:
-        print(f"[Transcribe] retrying in {wait}s (attempt {attempt})...")
-
-    data = retry_call(_guarded_call, (TranscriptionFailed,), on_retry=_on_retry)
+    data = retry_call(
+        _guarded_call,
+        (TranscriptionFailed,),
+        on_retry=lambda attempt, wait, exc: logger.warning(
+            "transcribe retrying in %ds (attempt %d): %s", wait, attempt, exc
+        ),
+    )
     cache_path.write_text(json.dumps(data, ensure_ascii=False))
     _extract_additional_formats(data, cache_path)
     return data
 
 
-def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN") -> list[Path]:
+def synthesise_chapters(
+    chapters: list[Chapter],
+    work_dir: Path,
+    lang: str = "EN",
+    on_chapter_done: Callable[[int], None] | None = None,
+) -> list[Path]:
     """Synthesise each chapter to one MP3. Title and script separated by SSML <break>.
 
-    ElevenLabs charges by spoken characters — SSML tags don't count toward quota.
+    on_chapter_done: optional callback(chapter_index) called after each chapter (cache hit or fresh).
     """
     voice_id = _resolve_voice_id(lang)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -141,11 +149,12 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN
     for i, chapter in enumerate(chapters):
         cache_path = work_dir / f"ch_{i}_{lang_lower}.mp3"
         if cache_path.exists():
-            print(f"[TTS] {cache_path.name}: cache hit, skipping")
+            logger.debug("TTS cache hit: %s", cache_path.name)
             paths.append(cache_path)
+            if on_chapter_done:
+                on_chapter_done(i)
             continue
 
-        # SSML tags don't count toward ElevenLabs' per-request char limit.
         spoken_chars = len(chapter.title) + len(chapter.script)
         if spoken_chars > _MAX_TTS_CHARS:
             raise TTSFailed(
@@ -153,10 +162,12 @@ def synthesise_chapters(chapters: list[Chapter], work_dir: Path, lang: str = "EN
             )
 
         text = f'<speak>{chapter.title}<break time="1.5s"/>{chapter.script}</speak>'
-        print(f"[TTS] {cache_path.name}: synthesising {spoken_chars} chars — \"{chapter.title}\"")
+        logger.debug('TTS synthesising %d chars — "%s"', spoken_chars, chapter.title)
         _call_tts(text, cache_path, voice_id)
-        print(f"[TTS] {cache_path.name}: done")
+        logger.debug("TTS done: %s", cache_path.name)
         paths.append(cache_path)
+        if on_chapter_done:
+            on_chapter_done(i)
 
     return paths
 
@@ -192,7 +203,10 @@ def _call_tts(text: str, output_path: Path, voice_id: str) -> None:
         except (ConnectionError, TimeoutError) as e:
             raise TTSFailed(str(e)) from e
 
-    def _on_retry(attempt: int, wait: int, error: Exception) -> None:
-        print(f"[TTS] retrying in {wait}s (attempt {attempt})...")
-
-    retry_call(_guarded_call, (TTSFailed,), on_retry=_on_retry)
+    retry_call(
+        _guarded_call,
+        (TTSFailed,),
+        on_retry=lambda attempt, wait, exc: logger.warning(
+            "TTS retrying in %ds (attempt %d): %s", wait, attempt, exc
+        ),
+    )

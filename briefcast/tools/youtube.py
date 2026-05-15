@@ -1,11 +1,32 @@
+import logging
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import yt_dlp
 
 from briefcast.errors import DownloadFailed, InvalidURL
 from briefcast.tools.retry import retry_call
+
+logger = logging.getLogger(__name__)
+
+
+class _YtdlpLogger:
+    """Routes yt-dlp output through Python logging instead of directly to stderr."""
+
+    def debug(self, msg: str) -> None:
+        logger.debug("%s", msg)
+
+    def info(self, msg: str) -> None:
+        logger.debug("%s", msg)
+
+    def warning(self, msg: str) -> None:
+        logger.warning("%s", msg)
+
+    def error(self, msg: str) -> None:
+        logger.error("%s", msg)
+
 
 _YOUTUBE_RE = re.compile(
     r"^https?://(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)/"
@@ -20,19 +41,25 @@ def _fmt_bytes(n: float) -> str:
     return f"{n:.1f}TiB"
 
 
-def _progress_hook(d: dict) -> None:
-    if d["status"] == "downloading":
+def _make_progress_hook(
+    on_progress: Callable[[float, str, str], None] | None,
+) -> Callable[[dict], None]:
+    def hook(d: dict) -> None:
+        if d["status"] != "downloading":
+            return
         downloaded = d.get("downloaded_bytes") or 0
         total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
         speed = d.get("speed") or 0
         eta = d.get("eta")
 
-        pct = f"{100 * downloaded / total:.1f}%" if total else "?%"
+        pct = 100.0 * downloaded / total if total else 0.0
         spd = f"{_fmt_bytes(speed)}/s" if speed else "?/s"
         eta_str = f"{int(eta)}s" if eta is not None else "?s"
-        print(f"\r[DL] {pct}  {spd}  ETA {eta_str}   ", end="", flush=True)
-    elif d["status"] == "finished":
-        print()
+
+        if on_progress:
+            on_progress(pct, spd, eta_str)
+
+    return hook
 
 
 def _validate_url(url: str) -> None:
@@ -53,10 +80,16 @@ def _trim_local(src: Path, duration_s: int) -> Path:
     return dest
 
 
-def download_audio(url: str, work_dir: Path, trim_seconds: int | None = None) -> Path:
+def download_audio(
+    url: str,
+    work_dir: Path,
+    trim_seconds: int | None = None,
+    on_progress: Callable[[float, str, str], None] | None = None,
+) -> Path:
     """Download audio from a YouTube URL, returning path to the audio file.
 
     Caches by video title — skips download on re-run. Retries on transient yt-dlp errors.
+    on_progress: optional callback(pct: float, speed: str, eta: str) for progress reporting.
     """
     _validate_url(url)
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -64,8 +97,10 @@ def download_audio(url: str, work_dir: Path, trim_seconds: int | None = None) ->
     ydl_opts = {
         "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
-        "noprogress": True,           # suppress yt-dlp's built-in progress bar
-        "progress_hooks": [_progress_hook],  # our own single-line progress
+        "quiet": True,
+        "noprogress": True,
+        "logger": _YtdlpLogger(),
+        "progress_hooks": [_make_progress_hook(on_progress)],
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -82,10 +117,13 @@ def download_audio(url: str, work_dir: Path, trim_seconds: int | None = None) ->
                 except yt_dlp.utils.DownloadError as e:
                     raise DownloadFailed(str(e)) from e
 
-            def _on_retry(attempt: int, wait: int, error: Exception) -> None:
-                print(f"[DL] retrying in {wait}s (attempt {attempt})...")
-
-            info = retry_call(_do_download, (DownloadFailed,), on_retry=_on_retry)
+            info = retry_call(
+                _do_download,
+                (DownloadFailed,),
+                on_retry=lambda attempt, wait, exc: logger.warning(
+                    "download retrying in %ds (attempt %d): %s", wait, attempt, exc
+                ),
+            )
             if info is None:
                 raise DownloadFailed(f"Download failed for: {url}")
             cached = Path(ydl.prepare_filename(info))
