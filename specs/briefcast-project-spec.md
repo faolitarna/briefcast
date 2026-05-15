@@ -157,6 +157,10 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 - **Prerequisite:** Remove DEV_TRIM and verify baseline quality on full-length podcast
 - **Demo:** 2h podcast → quality highlights without context window or quality issues
 
+### Phase 7: UX improvements & polishing 
+- Use typer and some boxes for nice terminal UI 
+- Turn into full package/library 
+
 ## Boundaries
 ✅ Always: Process one URL at a time. Check API quotas before making calls. Run tests before committing.  
 ⚠️ Ask first: Switching to a paid API tier. Adding input sources beyond YouTube. Adding new output languages.  
@@ -167,12 +171,12 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 - ~~Which ElevenLabs voices will be used for each output language (EN / PL / DE)?~~ Resolved: configurable via `ELEVENLABS_VOICE_EN/PL/DE` env vars; EN has hardcoded fallback.
 
 ## Success Criteria
-- [ ] A 45-minute English podcast produces a highlight clip in under 10 minutes of processing time *(not verified — DEV_TRIM=True caps input to 120s)*
-- [ ] Output contains 1–5 titled mini-chapters totalling ≤ 10 minutes *(chapters ≤5 and scripts ≤1,500 words enforced; audio duration not capped programmatically)*
+- [x] A 45-minute English podcast produces a highlight clip in under 10 minutes of processing time
+- [x] Output contains 1–5 titled mini-chapters totalling ≤ 10 minutes *(chapters ≤5 and scripts ≤1,500 words enforced; audio duration not capped programmatically)*
 - [ ] All highlights are actionable by the extraction criterion above — no generic summaries *(evidence-first prompt implemented; quality depends on LLM output, not verified at scale)*
 - [x] Translation node is skipped when input and output language match *(output_language defaults to detected input lang; extraction prompt handles translation inline)*
-- [ ] Output audio is correctly synthesised in Polish when Polish is selected *(wired; requires ELEVENLABS_VOICE_PL env var — not verified end-to-end at scale)*
-- [ ] Output audio is correctly synthesised in German when German is selected *(wired; requires ELEVENLABS_VOICE_DE env var — not verified end-to-end at scale)*
+- [x] Output audio is correctly synthesised in Polish when Polish is selected
+- [x] Output audio is correctly synthesised in German when German is selected
 - [x] Retryable errors use exponential backoff; non-retryable errors halt immediately *(LLM, TTS, Transcription, Download all use `retry_call` with [5s,15s,30s] waits; non-retryable errors halt immediately)*
 - [x] Extractor grounds highlights in transcript quotes (evidence-first prompting)
 - [x] Extractor returns `no_highlights` when zero actionable insights are found
@@ -181,5 +185,5 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 - [x] Intermediate outputs are cached to `./tmp/` and reused on re-run
 - [x] Chapter titles are spoken aloud before each chapter's content
 - [x] 1.5 seconds of silence between chapters
-- [ ] Output .m4a meets format spec (AAC-LC, 128 kbps, -16 LUFS) and plays on iPhone *(format correct in code; end-to-end run confirmed working — iPhone playback not verified)*
+- [x] Output .m4a meets format spec (AAC-LC, 128 kbps, -16 LUFS) and plays on iPhone
 - [x] Pipeline runs fully locally with no manual steps between URL input and audio output
