@@ -20,7 +20,7 @@ from briefcast.errors import (
     TranscriptionFailed,
     TTSFailed,
 )
-from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, transcribe
+from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, synthesise_framing, transcribe
 import briefcast.tools.elevenlabs as _elevenlabs_tools
 import briefcast.tools.llm as _llm_tools
 from briefcast.tools.highlight_extractor import extract
@@ -126,7 +126,7 @@ def main() -> None:
         # --- Extract highlights ---
         logger.info("Extracting highlights...")
         try:
-            chapters = extract(
+            result = extract(
                 transcript["text"],
                 work_dir / f"chapters_{lang.lower()}.json",
                 output_language=_LANG_NAMES[lang],
@@ -138,11 +138,17 @@ def main() -> None:
             logger.error("Extraction failed: %s", exc)
             sys.exit(1)
 
+        chapters = result.chapters
+
         # --- Quota check ---
         # ELEVENLABS_COST_PER_CREDIT: USD per 1,000 credits. Default 0.30 (free/Creator PAYG rate).
         # Check your rate at elevenlabs.io/app/billing → Usage based billing.
         cost_per_1k = float(os.environ.get("ELEVENLABS_COST_PER_CREDIT", "0.30"))
-        total_chars = sum(len(c.title) + len(c.script) for c in chapters)
+        total_chars = (
+            len(result.overview)
+            + sum(len(c.title) + len(c.script) for c in chapters)
+            + len(result.closing)
+        )
         estimated_cost = total_chars / 1000 * cost_per_1k
         logger.info(
             "Checking ElevenLabs quota (%d credits needed, ~$%.4f at $%.2f/1k credits)...",
@@ -156,26 +162,32 @@ def main() -> None:
             sys.exit(1)
 
         # --- TTS ---
-        logger.info("Synthesising %d chapter(s)...", len(chapters))
-        tts_task = progress.add_task("Synthesising chapters...", total=len(chapters))
+        logger.info("Synthesising overview, %d chapter(s), closing...", len(chapters))
+        tts_task = progress.add_task("Synthesising...", total=len(chapters) + 2)
 
         def on_chapter_done(i: int) -> None:
             progress.advance(tts_task)
 
         try:
+            overview_path, closing_path = synthesise_framing(
+                result.overview, result.closing, work_dir, lang=lang
+            )
+            progress.advance(tts_task)
+            progress.advance(tts_task)
             chapter_paths = synthesise_chapters(
                 chapters, work_dir, lang=lang, on_chapter_done=on_chapter_done
             )
         except TTSFailed as exc:
             logger.error("TTS failed: %s", exc)
             sys.exit(1)
-        progress.update(tts_task, description="Chapters synthesised")
+        progress.update(tts_task, description="Synthesised")
 
-        # --- Assemble ---
+        # --- Assemble: overview → chapters → closing ---
         logger.info("Assembling audio...")
         try:
             output_path = concat_to_m4a(
-                chapter_paths, work_dir / f"output_{lang.lower()}.m4a"
+                [overview_path] + chapter_paths + [closing_path],
+                work_dir / f"output_{lang.lower()}.m4a",
             )
         except AssembleFailed as exc:
             logger.error("Assembly failed: %s", exc)

@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pytest
 
 from briefcast.errors import LLMFailed, NoHighlightsFound
-from briefcast.models import Chapter
+from briefcast.models import Chapter, ExtractionResult
 from briefcast.tools.highlight_extractor import extract
 
 _VALID_CHAPTER = {
@@ -20,11 +20,19 @@ _VALID_CHAPTER = {
     "reasoning": "Concrete technique with a named method and clear action.",
 }
 
-_VALID_LLM_RESPONSE = json.dumps({"chapters": [_VALID_CHAPTER]})
+_VALID_LLM_RESPONSE = json.dumps({
+    "overview": "A discussion about productivity techniques.",
+    "closing": "The conversation ends with a call to action.",
+    "chapters": [_VALID_CHAPTER],
+})
 
 
 def _make_llm_response(chapters: list[dict]) -> str:
-    return json.dumps({"chapters": chapters})
+    return json.dumps({
+        "overview": "Overview text.",
+        "closing": "Closing text.",
+        "chapters": chapters,
+    })
 
 
 # ---------------------------------------------------------------------------
@@ -32,31 +40,55 @@ def _make_llm_response(chapters: list[dict]) -> str:
 # ---------------------------------------------------------------------------
 
 
+def _make_cache(chapters: list[dict], overview: str = "Overview.", closing: str = "Closing.") -> dict:
+    return {"overview": overview, "closing": closing, "chapters": chapters}
+
+
+def test_stale_old_format_cache_deleted_and_llm_called(tmp_path):
+    """Old-format cache (bare list) is deleted and LLM is called to re-extract."""
+    cache_path = tmp_path / "chapters.json"
+    cache_path.write_text(json.dumps([_VALID_CHAPTER]), encoding="utf-8")
+
+    with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_VALID_LLM_RESPONSE) as mock_llm:
+        result = extract("some transcript", cache_path)
+
+    mock_llm.assert_called_once()
+    assert len(result.chapters) == 1
+    # Cache rewritten in new dict format with overview/closing.
+    data = json.loads(cache_path.read_text())
+    assert "overview" in data
+
+
 def test_cache_hit_returns_chapters_without_llm_call(tmp_path):
     """When cache_path already exists, return its contents without calling the LLM."""
     cache_path = tmp_path / "chapters.json"
-    cache_path.write_text(json.dumps([_VALID_CHAPTER]), encoding="utf-8")
+    cache_path.write_text(json.dumps(_make_cache([_VALID_CHAPTER])), encoding="utf-8")
 
     with patch("briefcast.tools.highlight_extractor.call_llm") as mock_llm:
-        chapters = extract("some transcript", cache_path)
+        result = extract("some transcript", cache_path)
 
     mock_llm.assert_not_called()
-    assert len(chapters) == 1
-    assert chapters[0].title == _VALID_CHAPTER["title"]
+    assert len(result.chapters) == 1
+    assert result.chapters[0].title == _VALID_CHAPTER["title"]
 
 
 def test_cache_hit_preserves_all_fields(tmp_path):
-    """Cache load round-trips all Chapter fields correctly."""
+    """Cache load round-trips all Chapter and framing fields correctly."""
     cache_path = tmp_path / "chapters.json"
-    cache_path.write_text(json.dumps([_VALID_CHAPTER]), encoding="utf-8")
+    cache_path.write_text(
+        json.dumps(_make_cache([_VALID_CHAPTER], overview="My overview.", closing="My closing.")),
+        encoding="utf-8",
+    )
 
-    chapters = extract("transcript", cache_path)
+    result = extract("transcript", cache_path)
 
-    ch = chapters[0]
+    ch = result.chapters[0]
     assert ch.title == _VALID_CHAPTER["title"]
     assert ch.script == _VALID_CHAPTER["script"]
     assert ch.quotes == _VALID_CHAPTER["quotes"]
     assert ch.reasoning == _VALID_CHAPTER["reasoning"]
+    assert result.overview == "My overview."
+    assert result.closing == "My closing."
 
 
 # ---------------------------------------------------------------------------
@@ -72,18 +104,20 @@ def test_cache_miss_calls_llm_once(tmp_path):
     mock_llm.assert_called_once()
 
 
-def test_successful_extraction_returns_chapters(tmp_path):
-    """Successful extraction returns a list of Chapter instances."""
+def test_successful_extraction_returns_extraction_result(tmp_path):
+    """Successful extraction returns an ExtractionResult with chapters, overview, closing."""
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_VALID_LLM_RESPONSE):
-        chapters = extract("transcript text", tmp_path / "chapters.json")
+        result = extract("transcript text", tmp_path / "chapters.json")
 
-    assert isinstance(chapters, list)
-    assert len(chapters) == 1
-    assert isinstance(chapters[0], Chapter)
+    assert isinstance(result, ExtractionResult)
+    assert len(result.chapters) == 1
+    assert isinstance(result.chapters[0], Chapter)
+    assert isinstance(result.overview, str)
+    assert isinstance(result.closing, str)
 
 
 def test_successful_extraction_writes_cache(tmp_path):
-    """After extraction, cache_path is written with valid JSON chapter data."""
+    """After extraction, cache_path is written with overview, closing, and chapters."""
     cache_path = tmp_path / "chapters.json"
 
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_VALID_LLM_RESPONSE):
@@ -91,8 +125,10 @@ def test_successful_extraction_writes_cache(tmp_path):
 
     assert cache_path.exists()
     data = json.loads(cache_path.read_text())
-    assert isinstance(data, list)
-    assert data[0]["title"] == _VALID_CHAPTER["title"]
+    assert isinstance(data, dict)
+    assert "overview" in data
+    assert "closing" in data
+    assert data["chapters"][0]["title"] == _VALID_CHAPTER["title"]
 
 
 def test_cache_preserves_reasoning_and_quotes(tmp_path):
@@ -103,8 +139,8 @@ def test_cache_preserves_reasoning_and_quotes(tmp_path):
         extract("transcript text", cache_path)
 
     data = json.loads(cache_path.read_text())
-    assert data[0]["reasoning"] == _VALID_CHAPTER["reasoning"]
-    assert data[0]["quotes"] == _VALID_CHAPTER["quotes"]
+    assert data["chapters"][0]["reasoning"] == _VALID_CHAPTER["reasoning"]
+    assert data["chapters"][0]["quotes"] == _VALID_CHAPTER["quotes"]
 
 
 # ---------------------------------------------------------------------------
@@ -133,9 +169,9 @@ def test_six_chapters_raises_llm_failed(tmp_path):
 def test_five_chapters_does_not_raise(tmp_path):
     five_chapters = [_VALID_CHAPTER.copy() for _ in range(5)]
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_make_llm_response(five_chapters)):
-        chapters = extract("transcript", tmp_path / "chapters.json")
+        result = extract("transcript", tmp_path / "chapters.json")
 
-    assert len(chapters) == 5
+    assert len(result.chapters) == 5
 
 
 # ---------------------------------------------------------------------------
@@ -155,9 +191,9 @@ def test_word_count_exactly_1500_does_not_raise(tmp_path):
     script_1500 = " ".join(["word"] * 1500)
     chapter = {**_VALID_CHAPTER, "script": script_1500}
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_make_llm_response([chapter])):
-        chapters = extract("transcript", tmp_path / "chapters.json")
+        result = extract("transcript", tmp_path / "chapters.json")
 
-    assert len(chapters) == 1
+    assert len(result.chapters) == 1
 
 
 def test_word_count_split_across_chapters(tmp_path):
@@ -180,8 +216,22 @@ def test_invalid_json_raises_llm_failed(tmp_path):
 
 
 def test_missing_chapters_key_raises_llm_failed(tmp_path):
-    with patch("briefcast.tools.highlight_extractor.call_llm", return_value='{"result": []}'):
+    with patch("briefcast.tools.highlight_extractor.call_llm", return_value='{"overview": "x", "closing": "y"}'):
         with pytest.raises(LLMFailed, match="Missing 'chapters' key"):
+            extract("transcript", tmp_path / "chapters.json")
+
+
+def test_missing_overview_key_raises_llm_failed(tmp_path):
+    bad = json.dumps({"closing": "y", "chapters": [_VALID_CHAPTER]})
+    with patch("briefcast.tools.highlight_extractor.call_llm", return_value=bad):
+        with pytest.raises(LLMFailed, match="Missing 'overview' key"):
+            extract("transcript", tmp_path / "chapters.json")
+
+
+def test_missing_closing_key_raises_llm_failed(tmp_path):
+    bad = json.dumps({"overview": "x", "chapters": [_VALID_CHAPTER]})
+    with patch("briefcast.tools.highlight_extractor.call_llm", return_value=bad):
+        with pytest.raises(LLMFailed, match="Missing 'closing' key"):
             extract("transcript", tmp_path / "chapters.json")
 
 
@@ -225,7 +275,7 @@ def test_non_default_output_language_forwarded_to_prompt(tmp_path):
 
 
 def test_transcript_with_braces_does_not_raise(tmp_path):
-    """Braces in transcript must not crash str.format() in the prompt builder."""
+    """Braces in transcript must pass through to the prompt without crashing."""
     brace_transcript = "Speaker {John}: I use the {pomodoro} technique every day."
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_VALID_LLM_RESPONSE) as mock_llm:
         extract(brace_transcript, tmp_path / "chapters.json")

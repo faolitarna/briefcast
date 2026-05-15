@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 @dataclass
 class Chapter:
-    """One actionable highlight, structured for TTS and audio assembly.
+    """One highlight chapter, structured for TTS and audio assembly.
 
     `quotes` are source-transcript excerpts used to ground the highlight;
     they are never synthesised to audio.
@@ -23,3 +23,12 @@ class Chapter:
             quotes=d["quotes"],
             reasoning=d["reasoning"],
         )
+
+
+@dataclass
+class ExtractionResult:
+    """Full output of the highlight extractor: framing text plus chapters."""
+
+    overview: str
+    closing: str
+    chapters: list[Chapter]

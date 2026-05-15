@@ -185,6 +185,34 @@ def synthesise_chapters(
     return paths
 
 
+def synthesise_framing(
+    overview: str,
+    closing: str,
+    work_dir: Path,
+    lang: str = "EN",
+) -> tuple[Path, Path]:
+    """Synthesise overview and closing to MP3s. Cached by lang suffix."""
+    voice_id = _resolve_voice_id(lang)
+    work_dir.mkdir(parents=True, exist_ok=True)
+    lang_lower = lang.lower()
+
+    overview_path = work_dir / f"overview_{lang_lower}.mp3"
+    if not overview_path.exists():
+        if len(overview) > _MAX_TTS_CHARS:
+            raise TTSFailed(f"Overview is {len(overview)} chars, exceeds {_MAX_TTS_CHARS} limit")
+        logger.debug("TTS synthesising overview (%d chars)", len(overview))
+        _call_tts(f"<speak>{overview}</speak>", overview_path, voice_id)
+
+    closing_path = work_dir / f"closing_{lang_lower}.mp3"
+    if not closing_path.exists():
+        if len(closing) > _MAX_TTS_CHARS:
+            raise TTSFailed(f"Closing is {len(closing)} chars, exceeds {_MAX_TTS_CHARS} limit")
+        logger.debug("TTS synthesising closing (%d chars)", len(closing))
+        _call_tts(f"<speak>{closing}</speak>", closing_path, voice_id)
+
+    return overview_path, closing_path
+
+
 def check_quota(estimated_chars: int) -> None:
     """Raise QuotaExceeded if estimated_chars exceeds remaining ElevenLabs quota."""
     client = _get_client()

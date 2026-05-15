@@ -10,8 +10,8 @@ flowchart TD
 
     DL["yt-dlp\nDownload audio"]
     TR["ElevenLabs Scribe v2\nTranscribe → JSON\nlanguage auto-detected"]
-    EX["LLM via LiteLLM\nEvidence-first extraction\nup to 5 titled chapters\ntranslated inline if --lang differs"]
-    TTS["ElevenLabs TTS\nSynthesise per chapter → .mp3"]
+    EX["LLM via LiteLLM\nEvidence-first extraction\noverview + up to 5 chapters + closing\ntranslated inline if --lang differs"]
+    TTS["ElevenLabs TTS\nSynthesise overview, chapters, closing → .mp3"]
     ASM["ffmpeg\nConcat + loudnorm"]
 
     OUT(["output.m4a"])
@@ -28,8 +28,8 @@ flowchart TD
 
 1. Downloads audio from YouTube via yt-dlp
 2. Transcribes using ElevenLabs Scribe v2
-3. Extracts highlights using an LLM (evidence-first, grounded in transcript)
-4. Synthesises speech using ElevenLabs TTS
+3. Extracts an overview, up to 5 highlight chapters, and a closing using an LLM (evidence-first, grounded in transcript)
+4. Synthesises each section to speech using ElevenLabs TTS
 5. Assembles final audio with ffmpeg
 
 ## Tech Stack
@@ -48,7 +48,7 @@ flowchart TD
 - Container: `.m4a` (MPEG-4 audio)
 - Codec: AAC-LC, 128 kbps, 44.1 kHz
 - Loudness: normalized to -16 LUFS
-- Structure: up to 5 titled mini-chapters with 1.5s silence between each
+- Structure: overview → up to 5 titled chapters → closing, with 1.5s silence between each section
 
 ## Setup
 
