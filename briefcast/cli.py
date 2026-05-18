@@ -22,7 +22,7 @@ from briefcast.errors import (
 from briefcast.logging_config import console, setup_logging
 from briefcast.tools.elevenlabs import AudioSegment, check_quota, synthesise_audio, transcribe_audio
 from briefcast.tools.ffmpeg import concat_to_m4a
-from briefcast.tools.highlight_extractor import extract
+from briefcast.tools.highlight_extractor import extract_highlights
 from briefcast.tools.youtube import download_audio
 
 logger = logging.getLogger(__name__)
@@ -123,7 +123,7 @@ def main() -> None:
         # --- Extract highlights ---
         logger.info("Extracting highlights...")
         try:
-            result = extract(
+            result = extract_highlights(
                 transcript["text"],
                 work_dir / f"chapters_{lang.lower()}.json",
                 output_language=_LANG_NAMES[lang],

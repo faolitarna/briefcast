@@ -24,6 +24,14 @@ class Chapter:
             reasoning=d["reasoning"],
         )
 
+    def to_dict(self) -> dict:
+        return {
+            "title": self.title,
+            "script": self.script,
+            "quotes": self.quotes,
+            "reasoning": self.reasoning,
+        }
+
 
 @dataclass
 class ExtractionResult:
@@ -32,3 +40,18 @@ class ExtractionResult:
     overview: str
     closing: str
     chapters: list[Chapter]
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "ExtractionResult":
+        return cls(
+            overview=data["overview"],
+            closing=data["closing"],
+            chapters=[Chapter.from_dict(c) for c in data["chapters"]],
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "overview": self.overview,
+            "closing": self.closing,
+            "chapters": [c.to_dict() for c in self.chapters],
+        }
