@@ -1,73 +1,103 @@
+import logging
 import subprocess
 from pathlib import Path
 
 from briefcast.errors import AssembleFailed
 
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+_SILENCE_DURATION_SECS = 1.5
+_SAMPLE_RATE = 44100
+_CODEC = "aac"
+_BITRATE = "128k"
+_FFMPEG_TIMEOUT_SECS = 300
+
+# I=-16: target integrated loudness (-16 LUFS, iPhone-native spec)
+# TP=-1.5: true peak ceiling (prevents clipping on lossy codecs like AAC)
+# LRA=11: loudness range — default; controls how much dynamic compression is applied
+_LOUDNORM_FILTER = "loudnorm=I=-16:TP=-1.5:LRA=11"
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
+
+def _build_filter(num_inputs: int) -> str:
+    """Build a filter_complex string for N audio inputs.
+
+    Single input: apply loudnorm directly.
+    Multiple inputs: interleave silence between each, concat, then loudnorm.
+    """
+    if num_inputs == 1:
+        return f"[0:a]{_LOUDNORM_FILTER}[out]"
+
+    filter_parts: list[str] = []
+    for i in range(num_inputs - 1):
+        # asetpts=PTS-STARTPTS resets timestamps after atrim; without it, concat produces gaps.
+        filter_parts.append(
+            f"anullsrc=r={_SAMPLE_RATE}:cl=stereo,"
+            f"atrim=duration={_SILENCE_DURATION_SECS},"
+            f"asetpts=PTS-STARTPTS[sil{i}]"
+        )
+
+    concat_inputs = ""
+    for i in range(num_inputs):
+        concat_inputs += f"[{i}:a]"
+        if i < num_inputs - 1:
+            concat_inputs += f"[sil{i}]"
+
+    # N inputs interleaved with N-1 silence gaps = 2N-1 total segments for concat.
+    num_segments = 2 * num_inputs - 1
+    filter_parts.append(f"{concat_inputs}concat=n={num_segments}:v=0:a=1[acat]")
+    filter_parts.append(f"[acat]{_LOUDNORM_FILTER}[out]")
+
+    return ";".join(filter_parts)
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
 
 def concat_to_m4a(audio_paths: list[Path], output_path: Path) -> Path:
-    """Concatenate chapter MP3s into a single .m4a highlight reel.
+    """Concatenate audio segments into a single .m4a file.
 
-    Inserts 1.5s of silence between chapters, normalises to -16 LUFS,
-    encodes as AAC-LC 128 kbps 44.1 kHz.
+    Inserts silence between segments, normalises loudness, encodes as AAC-LC.
     """
     if not audio_paths:
-        raise AssembleFailed("No chapter audio paths provided")
+        raise AssembleFailed("No audio paths provided")
 
-    n = len(audio_paths)
-    filter_complex = _build_filter(n)
-
-    input_flags: list[str] = []
-    for p in audio_paths:
-        input_flags += ["-i", str(p)]
+    input_flags = [flag for p in audio_paths for flag in ("-i", str(p))]
 
     cmd = [
         "ffmpeg",
         "-y",
         *input_flags,
         "-filter_complex",
-        filter_complex,
+        _build_filter(len(audio_paths)),
         "-map",
         "[out]",
         "-c:a",
-        "aac",
+        _CODEC,
         "-b:a",
-        "128k",
+        _BITRATE,
         "-ar",
-        "44100",
+        str(_SAMPLE_RATE),
         str(output_path),
     ]
 
+    logger.debug("ffmpeg command: %s", " ".join(cmd))
+
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)
     except subprocess.TimeoutExpired as e:
-        raise AssembleFailed("ffmpeg timed out after 300s") from e
+        raise AssembleFailed(f"ffmpeg timed out after {_FFMPEG_TIMEOUT_SECS}s") from e
     if result.returncode != 0:
         raise AssembleFailed(f"ffmpeg exited {result.returncode}: {result.stderr[-500:]}")
 
+    logger.debug("ffmpeg completed successfully")
     return output_path
-
-
-def _build_filter(n: int) -> str:
-    """Build a filter_complex string for N chapter inputs.
-
-    Single chapter: apply loudnorm directly.
-    Multiple chapters: interleave 1.5s silence between each, concat, then loudnorm.
-    """
-    # I=-16: target integrated loudness (-16 LUFS, iPhone-native spec)
-    # TP=-1.5: true peak ceiling (prevents clipping on lossy codecs like AAC)
-    # LRA=11: loudness range — default; controls how much dynamic compression is applied
-    if n == 1:
-        return "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[out]"
-
-    parts: list[str] = []
-    for i in range(n - 1):
-        # asetpts=PTS-STARTPTS resets timestamps after atrim; without it, concat produces gaps.
-        parts.append(f"anullsrc=r=44100:cl=stereo,atrim=duration=1.5,asetpts=PTS-STARTPTS[sil{i}]")
-
-    concat_inputs = "".join(f"[{i}:a][sil{i}]" if i < n - 1 else f"[{i}:a]" for i in range(n))
-    # N chapters interleaved with N-1 silence gaps = 2N-1 total segments for concat.
-    n_segments = 2 * n - 1
-    parts.append(f"{concat_inputs}concat=n={n_segments}:v=0:a=1[acat]")
-    parts.append("[acat]loudnorm=I=-16:TP=-1.5:LRA=11[out]")
-
-    return ";".join(parts)

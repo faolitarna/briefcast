@@ -182,7 +182,7 @@ def test_concat_to_m4a_raises_when_no_audio_paths(tmp_path):
     from briefcast.tools.ffmpeg import concat_to_m4a
 
     with patch(PATCH_SUBPROCESS, return_value=_fake_success()) as mock_run:
-        with pytest.raises(AssembleFailed, match="No chapter audio paths"):
+        with pytest.raises(AssembleFailed, match="No audio paths provided"):
             concat_to_m4a([], tmp_path / "output.m4a")
 
     mock_run.assert_not_called()
