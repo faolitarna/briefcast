@@ -22,6 +22,7 @@ from briefcast.errors import (
     TTSFailed,
 )
 from briefcast.models import Chapter, ExtractionResult
+from briefcast.tools.elevenlabs import TranscriptionResult
 
 _MAIN = str(Path(__file__).parent.parent / "main.py")
 
@@ -63,7 +64,6 @@ def _run_main(
     mock_transcribe=None,
     mock_extract=None,
     mock_synthesise=None,
-    mock_synthesise_framing=None,
     mock_assemble=None,
     mock_check_quota=None,
     transcript_language_code="en",
@@ -85,10 +85,9 @@ def _run_main(
         chapters=[_make_chapter()],
     )
     dl = mock_download or MagicMock(return_value=Path("/tmp/audio.webm"))
-    tr = mock_transcribe or MagicMock(return_value=transcript_stub)
+    tr = mock_transcribe or MagicMock(return_value=TranscriptionResult(data=transcript_stub, cost=0.0))
     ex = mock_extract or MagicMock(return_value=_default_result)
-    sy = mock_synthesise or MagicMock(return_value=[Path("/tmp/ch_0.mp3")])
-    sf = mock_synthesise_framing or MagicMock(return_value=(Path("/tmp/overview.mp3"), Path("/tmp/closing.mp3")))
+    sy = mock_synthesise or MagicMock(return_value=[Path("/tmp/overview.mp3"), Path("/tmp/ch_0.mp3"), Path("/tmp/closing.mp3")])
     asm = mock_assemble or MagicMock(return_value=Path("/tmp/output.m4a"))
 
     log_capture = _LogCapture()
@@ -101,10 +100,9 @@ def _run_main(
         with (
             patch("sys.argv", ["main.py"] + list(argv)),
             patch("briefcast.cli.download_audio", dl),
-            patch("briefcast.cli.transcribe", tr),
+            patch("briefcast.cli.transcribe_audio", tr),
             patch("briefcast.cli.extract", ex),
-            patch("briefcast.cli.synthesise_chapters", sy),
-            patch("briefcast.cli.synthesise_framing", sf),
+            patch("briefcast.cli.synthesise_audio", sy),
             patch("briefcast.cli.concat_to_m4a", asm),
             patch("briefcast.cli.check_quota", mock_check_quota or MagicMock()),
             patch("pathlib.Path.mkdir"),
@@ -303,9 +301,9 @@ def test_lang_de_passes_german_to_extract():
     assert call_kwargs.get("output_language") == "German"
 
 
-def test_lang_pl_passes_lang_to_synthesise_chapters():
-    """--lang PL → synthesise_chapters() receives lang='PL'."""
-    mock_synthesise = MagicMock(return_value=[Path("/tmp/ch_0.mp3")])
+def test_lang_pl_passes_lang_to_synthesise_audio():
+    """--lang PL → synthesise_audio() receives lang='PL'."""
+    mock_synthesise = MagicMock(return_value=[Path("/tmp/overview.mp3"), Path("/tmp/ch_0.mp3"), Path("/tmp/closing.mp3")])
     _run_main(argv=["https://youtu.be/abc", "--lang", "PL"], mock_synthesise=mock_synthesise)
     _, call_kwargs = mock_synthesise.call_args
     assert call_kwargs.get("lang") == "PL"

@@ -8,7 +8,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
 
-import briefcast.tools.elevenlabs as _elevenlabs_tools
 import briefcast.tools.llm as _llm_tools
 from briefcast.errors import (
     AssembleFailed,
@@ -21,7 +20,7 @@ from briefcast.errors import (
     TTSFailed,
 )
 from briefcast.logging_config import console, setup_logging
-from briefcast.tools.elevenlabs import check_quota, synthesise_chapters, synthesise_framing, transcribe
+from briefcast.tools.elevenlabs import AudioSegment, check_quota, synthesise_audio, transcribe_audio
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.highlight_extractor import extract
 from briefcast.tools.youtube import download_audio
@@ -96,7 +95,7 @@ def main() -> None:
         logger.info("Transcribing...")
         tr_task = progress.add_task("Transcribing...", total=None)
         try:
-            transcript = transcribe(path)
+            transcription = transcribe_audio(path)
         except TranscriptionFailed as exc:
             logger.error("Transcription failed: %s", exc)
             sys.exit(1)
@@ -104,6 +103,7 @@ def main() -> None:
             logger.error("Quota exceeded: %s", exc)
             sys.exit(1)
         progress.update(tr_task, total=1, completed=1, description="Transcribed")
+        transcript = transcription.data
         word_count = sum(1 for w in transcript.get("words", []) if w.get("type") == "word")
         raw_lang = transcript.get("language_code", "").upper()
         input_lang = _ISO3_TO_LANG.get(raw_lang, raw_lang)
@@ -164,16 +164,27 @@ def main() -> None:
 
         # --- TTS ---
         logger.info("Synthesising overview, %d chapter(s), closing...", len(chapters))
-        tts_task = progress.add_task("Synthesising...", total=len(chapters) + 2)
-
-        def on_chapter_done(i: int) -> None:
-            progress.advance(tts_task)
+        lang_lower = lang.lower()
+        segments = [
+            AudioSegment(text=result.overview, cache_name=f"overview_{lang_lower}"),
+            *[
+                AudioSegment(
+                    text=f'{ch.title}<break time="1.5s"/>{ch.script}',
+                    cache_name=f"ch_{i}_{lang_lower}",
+                )
+                for i, ch in enumerate(chapters)
+            ],
+            AudioSegment(text=result.closing, cache_name=f"closing_{lang_lower}"),
+        ]
+        tts_task = progress.add_task("Synthesising...", total=len(segments))
 
         try:
-            overview_path, closing_path = synthesise_framing(result.overview, result.closing, work_dir, lang=lang)
-            progress.advance(tts_task)
-            progress.advance(tts_task)
-            chapter_paths = synthesise_chapters(chapters, work_dir, lang=lang, on_chapter_done=on_chapter_done)
+            audio_paths = synthesise_audio(
+                segments,
+                work_dir,
+                lang=lang,
+                on_segment_done=lambda _i: progress.advance(tts_task),
+            )
         except TTSFailed as exc:
             logger.error("TTS failed: %s", exc)
             sys.exit(1)
@@ -183,14 +194,14 @@ def main() -> None:
         logger.info("Assembling audio...")
         try:
             output_path = concat_to_m4a(
-                [overview_path] + chapter_paths + [closing_path],
-                work_dir / f"output_{lang.lower()}.m4a",
+                audio_paths,
+                work_dir / f"output_{lang_lower}.m4a",
             )
         except AssembleFailed as exc:
             logger.error("Assembly failed: %s", exc)
             sys.exit(1)
 
-        transcription_cost = _elevenlabs_tools.accumulated_transcription_cost
+        transcription_cost = transcription.cost
         llm_cost = _llm_tools.accumulated_llm_cost
         total_cost = transcription_cost + llm_cost + estimated_cost
         logger.info(
