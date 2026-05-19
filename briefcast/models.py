@@ -10,6 +10,22 @@ class LLMResult:
 
 
 @dataclass
+class TranscriptionResult:
+    """Result of transcription: raw data dict and estimated cost."""
+
+    data: dict
+    cost: float
+
+
+@dataclass
+class AudioSegment:
+    """A text segment to be synthesised to speech."""
+
+    text: str
+    cache_name: str
+
+
+@dataclass
 class Chapter:
     """One highlight chapter, structured for TTS and audio assembly.
 
@@ -24,12 +40,12 @@ class Chapter:
     reasoning: str
 
     @classmethod
-    def from_dict(cls, d: dict) -> "Chapter":
+    def from_dict(cls, data: dict) -> "Chapter":
         return cls(
-            title=d["title"],
-            script=d["script"],
-            quotes=d["quotes"],
-            reasoning=d["reasoning"],
+            title=data["title"],
+            script=data["script"],
+            quotes=data["quotes"],
+            reasoning=data["reasoning"],
         )
 
     def to_dict(self) -> dict:

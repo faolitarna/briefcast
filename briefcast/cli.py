@@ -19,7 +19,8 @@ from briefcast.errors import (
     TTSFailed,
 )
 from briefcast.logging_config import console, setup_logging
-from briefcast.tools.elevenlabs import AudioSegment, check_quota, synthesise_audio, transcribe_audio
+from briefcast.models import AudioSegment
+from briefcast.tools.elevenlabs import check_quota, synthesise_audio, transcribe_audio
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.highlight_extractor import extract_highlights
 from briefcast.tools.youtube import download_audio
@@ -30,11 +31,15 @@ _LANG_NAMES = {"EN": "English", "PL": "Polish", "DE": "German"}
 # ElevenLabs Scribe returns ISO 639-2 codes (e.g. "pol"); pipeline uses 2-letter codes.
 _ISO3_TO_LANG = {"ENG": "EN", "POL": "PL", "DEU": "DE"}
 
+# ELEVENLABS_COST_PER_1K_CHARS: USD per 1,000 characters. Default 0.30 (free/Creator PAYG rate).
+# Check your rate at elevenlabs.io/app/billing → Usage based billing.
+_DEFAULT_COST_PER_1K_CHARS = "0.30"
+
 
 def main() -> None:
     load_dotenv()
 
-    parser = argparse.ArgumentParser(prog="briefcast", add_help=True)
+    parser = argparse.ArgumentParser(prog="briefcast")
     parser.add_argument("url", nargs="?")
     parser.add_argument("--lang", choices=list(_LANG_NAMES), default=None)
     parser.add_argument(
@@ -80,7 +85,7 @@ def main() -> None:
             progress.update(dl_task, total=100, completed=pct, description=f"Downloading... {spd}  ETA {eta}")
 
         try:
-            path = download_audio(url, work_dir, trim_seconds=args.trim, on_progress=on_progress)
+            audio_path = download_audio(url, work_dir, trim_seconds=args.trim, on_progress=on_progress)
         except InvalidURL as exc:
             logger.error("Invalid URL: %s", exc)
             sys.exit(1)
@@ -88,13 +93,13 @@ def main() -> None:
             logger.error("Download failed: %s", exc)
             sys.exit(1)
         progress.update(dl_task, total=100, completed=100, description="Downloaded")
-        logger.info("Saved to: %s", path)
+        logger.info("Saved to: %s", audio_path)
 
         # --- Transcribe ---
         logger.info("Transcribing...")
         tr_task = progress.add_task("Transcribing...", total=None)
         try:
-            transcription = transcribe_audio(path)
+            transcription = transcribe_audio(audio_path)
         except TranscriptionFailed as exc:
             logger.error("Transcription failed: %s", exc)
             sys.exit(1)
@@ -137,15 +142,16 @@ def main() -> None:
         chapters = result.chapters
 
         # --- Quota check ---
-        # ELEVENLABS_COST_PER_1K_CHARS: USD per 1,000 characters. Default 0.30 (free/Creator PAYG rate).
-        # Check your rate at elevenlabs.io/app/billing → Usage based billing.
-        _DEFAULT_COST = "0.30"
-        raw_cost = os.environ.get("ELEVENLABS_COST_PER_1K_CHARS", _DEFAULT_COST)
+        raw_cost = os.environ.get("ELEVENLABS_COST_PER_1K_CHARS", _DEFAULT_COST_PER_1K_CHARS)
         try:
             cost_per_1k = float(raw_cost)
         except ValueError:
-            logger.warning("Invalid ELEVENLABS_COST_PER_1K_CHARS=%r — using default %s", raw_cost, _DEFAULT_COST)
-            cost_per_1k = float(_DEFAULT_COST)
+            logger.warning(
+                "Invalid ELEVENLABS_COST_PER_1K_CHARS=%r — using default %s",
+                raw_cost,
+                _DEFAULT_COST_PER_1K_CHARS,
+            )
+            cost_per_1k = float(_DEFAULT_COST_PER_1K_CHARS)
         total_chars = len(result.overview) + sum(len(c.title) + len(c.script) for c in chapters) + len(result.closing)
         estimated_cost = total_chars / 1000 * cost_per_1k
         logger.info(

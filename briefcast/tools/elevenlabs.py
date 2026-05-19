@@ -5,7 +5,6 @@ import os
 import re
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
-from dataclasses import dataclass
 from pathlib import Path
 
 from elevenlabs import ElevenLabs
@@ -13,7 +12,8 @@ from elevenlabs.core import ApiError
 from elevenlabs.types.export_options import ExportOptions_SegmentedJson, ExportOptions_Srt
 
 from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
-from briefcast.tools.retry import retry_call
+from briefcast.models import AudioSegment, TranscriptionResult
+from briefcast.retry import retry_call
 
 logger = logging.getLogger(__name__)
 
@@ -42,22 +42,6 @@ _FORMAT_EXTENSIONS = {
 }
 
 _SSML_TAG_PATTERN = re.compile(r"<[^>]+>")
-
-
-@dataclass
-class TranscriptionResult:
-    """Result of ElevenLabs Scribe v2 transcription."""
-
-    data: dict
-    cost: float
-
-
-@dataclass
-class AudioSegment:
-    """A text segment to be synthesised to speech."""
-
-    text: str
-    cache_name: str
 
 
 # ---------------------------------------------------------------------------

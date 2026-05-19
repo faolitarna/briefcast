@@ -1,6 +1,6 @@
-"""Tests for main.py — pipeline wiring.
+"""Tests for briefcast CLI — pipeline wiring.
 
-Strategy: run main.py via runpy.run_path so the __main__ guard fires naturally.
+Strategy: run briefcast via runpy.run_module so the __main__ guard fires naturally.
 All external calls are patched. Log output captured via _LogCapture handler.
 """
 
@@ -21,11 +21,7 @@ from briefcast.errors import (
     TranscriptionFailed,
     TTSFailed,
 )
-from briefcast.models import Chapter, ExtractionResult
-from briefcast.tools.elevenlabs import TranscriptionResult
-
-_MAIN = str(Path(__file__).parent.parent / "main.py")
-
+from briefcast.models import Chapter, ExtractionResult, TranscriptionResult
 
 # ---------------------------------------------------------------------------
 # Log capture helper
@@ -87,7 +83,9 @@ def _run_main(
     dl = mock_download or MagicMock(return_value=Path("/tmp/audio.webm"))
     tr = mock_transcribe or MagicMock(return_value=TranscriptionResult(data=transcript_stub, cost=0.0))
     ex = mock_extract_highlights or MagicMock(return_value=_default_result)
-    sy = mock_synthesise or MagicMock(return_value=[Path("/tmp/overview.mp3"), Path("/tmp/ch_0.mp3"), Path("/tmp/closing.mp3")])
+    sy = mock_synthesise or MagicMock(
+        return_value=[Path("/tmp/overview.mp3"), Path("/tmp/ch_0.mp3"), Path("/tmp/closing.mp3")]
+    )
     asm = mock_assemble or MagicMock(return_value=Path("/tmp/output.m4a"))
 
     log_capture = _LogCapture()
@@ -98,7 +96,7 @@ def _run_main(
     exit_code = None
     try:
         with (
-            patch("sys.argv", ["main.py"] + list(argv)),
+            patch("sys.argv", ["briefcast"] + list(argv)),
             patch("briefcast.cli.download_audio", dl),
             patch("briefcast.cli.transcribe_audio", tr),
             patch("briefcast.cli.extract_highlights", ex),
@@ -110,7 +108,7 @@ def _run_main(
             patch("briefcast.cli.Progress"),
         ):
             try:
-                runpy.run_path(_MAIN, run_name="__main__")
+                runpy.run_module("briefcast", run_name="__main__")
             except SystemExit as exc:
                 exit_code = exc.code
     finally:
@@ -279,7 +277,9 @@ def test_successful_run_exits_0():
 
 def test_lang_defaults_to_en_passes_english_to_extract():
     """Without --lang, extract() receives output_language='English'."""
-    mock_extract_highlights = MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
+    mock_extract_highlights = MagicMock(
+        return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
+    )
     _run_main(argv=["https://youtu.be/abc"], mock_extract_highlights=mock_extract_highlights)
     _, call_kwargs = mock_extract_highlights.call_args
     assert call_kwargs.get("output_language") == "English"
@@ -287,7 +287,9 @@ def test_lang_defaults_to_en_passes_english_to_extract():
 
 def test_lang_pl_passes_polish_to_extract():
     """--lang PL → extract() receives output_language='Polish'."""
-    mock_extract_highlights = MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
+    mock_extract_highlights = MagicMock(
+        return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
+    )
     _run_main(argv=["https://youtu.be/abc", "--lang", "PL"], mock_extract_highlights=mock_extract_highlights)
     _, call_kwargs = mock_extract_highlights.call_args
     assert call_kwargs.get("output_language") == "Polish"
@@ -295,7 +297,9 @@ def test_lang_pl_passes_polish_to_extract():
 
 def test_lang_de_passes_german_to_extract():
     """--lang DE → extract() receives output_language='German'."""
-    mock_extract_highlights = MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
+    mock_extract_highlights = MagicMock(
+        return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
+    )
     _run_main(argv=["https://youtu.be/abc", "--lang", "DE"], mock_extract_highlights=mock_extract_highlights)
     _, call_kwargs = mock_extract_highlights.call_args
     assert call_kwargs.get("output_language") == "German"
@@ -303,7 +307,9 @@ def test_lang_de_passes_german_to_extract():
 
 def test_lang_pl_passes_lang_to_synthesise_audio():
     """--lang PL → synthesise_audio() receives lang='PL'."""
-    mock_synthesise = MagicMock(return_value=[Path("/tmp/overview.mp3"), Path("/tmp/ch_0.mp3"), Path("/tmp/closing.mp3")])
+    mock_synthesise = MagicMock(
+        return_value=[Path("/tmp/overview.mp3"), Path("/tmp/ch_0.mp3"), Path("/tmp/closing.mp3")]
+    )
     _run_main(argv=["https://youtu.be/abc", "--lang", "PL"], mock_synthesise=mock_synthesise)
     _, call_kwargs = mock_synthesise.call_args
     assert call_kwargs.get("lang") == "PL"
@@ -311,7 +317,9 @@ def test_lang_pl_passes_lang_to_synthesise_audio():
 
 def test_lang_en_cache_path_contains_chapters_en():
     """Default lang=EN → extract() cache path ends in chapters_en.json."""
-    mock_extract_highlights = MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
+    mock_extract_highlights = MagicMock(
+        return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
+    )
     _run_main(argv=["https://youtu.be/abc"], mock_extract_highlights=mock_extract_highlights)
     positional_args, _ = mock_extract_highlights.call_args
     assert "chapters_en.json" in str(positional_args[1])
@@ -319,7 +327,9 @@ def test_lang_en_cache_path_contains_chapters_en():
 
 def test_lang_pl_cache_path_contains_chapters_pl():
     """--lang PL → extract() cache path ends in chapters_pl.json."""
-    mock_extract_highlights = MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
+    mock_extract_highlights = MagicMock(
+        return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
+    )
     _run_main(argv=["https://youtu.be/abc", "--lang", "PL"], mock_extract_highlights=mock_extract_highlights)
     positional_args, _ = mock_extract_highlights.call_args
     assert "chapters_pl.json" in str(positional_args[1])
@@ -341,7 +351,9 @@ def test_scribe_three_letter_pol_accepted():
 
 def test_scribe_three_letter_pol_passes_polish_to_extract():
     """'pol' from Scribe normalised to PL → extract() receives output_language='Polish' (default follows input)."""
-    mock_extract_highlights = MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
+    mock_extract_highlights = MagicMock(
+        return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
+    )
     _run_main(
         argv=["https://youtu.be/abc"],
         mock_extract_highlights=mock_extract_highlights,
@@ -371,7 +383,9 @@ def test_unsupported_input_language_prints_error():
 
 def test_unsupported_input_language_does_not_call_extract():
     """Pipeline halts before extract() when input language is unsupported."""
-    mock_extract_highlights = MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
+    mock_extract_highlights = MagicMock(
+        return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
+    )
     _run_main(
         argv=["https://youtu.be/abc"],
         mock_extract_highlights=mock_extract_highlights,

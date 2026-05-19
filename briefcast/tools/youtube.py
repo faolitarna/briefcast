@@ -7,7 +7,7 @@ from pathlib import Path
 import yt_dlp
 
 from briefcast.errors import DownloadFailed, InvalidURL
-from briefcast.tools.retry import retry_call
+from briefcast.retry import retry_call
 
 logger = logging.getLogger(__name__)
 

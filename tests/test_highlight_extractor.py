@@ -204,13 +204,15 @@ def test_word_count_split_across_chapters(tmp_path):
 
 
 def test_invalid_json_raises_llm_failed(tmp_path):
-    with patch("briefcast.tools.highlight_extractor.call_llm", return_value=LLMResult(content="not valid json {{{{", cost=0.0)):
+    bad_result = LLMResult(content="not valid json {{{{", cost=0.0)
+    with patch("briefcast.tools.highlight_extractor.call_llm", return_value=bad_result):
         with pytest.raises(LLMFailed, match="Invalid JSON"):
             extract_highlights("transcript", tmp_path / "chapters.json")
 
 
 def test_missing_chapters_key_raises_llm_failed(tmp_path):
-    with patch("briefcast.tools.highlight_extractor.call_llm", return_value=LLMResult(content='{"overview": "x", "closing": "y"}', cost=0.0)):
+    bad_result = LLMResult(content='{"overview": "x", "closing": "y"}', cost=0.0)
+    with patch("briefcast.tools.highlight_extractor.call_llm", return_value=bad_result):
         with pytest.raises(LLMFailed, match="Missing 'chapters' key"):
             extract_highlights("transcript", tmp_path / "chapters.json")
 

@@ -1,33 +1,34 @@
-class TranscriptionFailed(Exception):
+class BriefcastError(Exception):
+    """Base class for all Briefcast pipeline exceptions."""
+
+
+class InvalidURL(BriefcastError, ValueError):
+    """Malformed or non-YouTube URL — non-retryable."""
+
+
+class DownloadFailed(BriefcastError):
+    """yt-dlp download error — retryable."""
+
+
+class TranscriptionFailed(BriefcastError):
     """ElevenLabs Scribe transient error — retryable."""
 
 
-class QuotaExceeded(Exception):
-    """ElevenLabs free tier quota exhausted — non-retryable."""
+class QuotaExceeded(BriefcastError):
+    """ElevenLabs quota exhausted — non-retryable."""
 
 
-class LLMFailed(Exception):
+class LLMFailed(BriefcastError):
     """LLM API error — retryable."""
 
 
-class NoHighlightsFound(Exception):
+class NoHighlightsFound(BriefcastError):
     """Zero actionable insights found in transcript — non-retryable."""
 
 
-class TTSFailed(Exception):
-    """ElevenLabs TTS error — retryable for transient API failures."""
+class TTSFailed(BriefcastError):
+    """ElevenLabs TTS error — retryable."""
 
 
-class AssembleFailed(Exception):
+class AssembleFailed(BriefcastError):
     """ffmpeg encoding error — non-retryable."""
-
-
-class InvalidURL(ValueError):
-    """Malformed or non-YouTube URL — non-retryable.
-
-    Subclasses ValueError so callers can catch it as a validation error distinct from I/O failures.
-    """
-
-
-class DownloadFailed(Exception):
-    """yt-dlp download error — retryable."""

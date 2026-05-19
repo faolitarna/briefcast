@@ -5,7 +5,7 @@ import litellm
 
 from briefcast.errors import LLMFailed
 from briefcast.models import LLMResult
-from briefcast.tools.retry import retry_call
+from briefcast.retry import retry_call
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from briefcast.errors import QuotaExceeded, TTSFailed
-from briefcast.tools.elevenlabs import AudioSegment
+from briefcast.models import AudioSegment
 
 PATCH_CLIENT = "briefcast.tools.elevenlabs._get_client"
 
@@ -190,7 +190,7 @@ def test_synthesise_audio_retries_on_api_error_and_raises_tts_failed(tmp_path):
     client.text_to_speech.convert.side_effect = ApiError(status_code=500, body="server error")
 
     with patch(PATCH_CLIENT, return_value=client):
-        with patch("briefcast.tools.retry.time.sleep"):
+        with patch("briefcast.retry.time.sleep"):
             with pytest.raises(TTSFailed):
                 _call_synthesise(client, tmp_path)
 
@@ -367,7 +367,7 @@ def test_transcribe_audio_retries_on_transient_api_error(tmp_path):
     ]
 
     with patch(PATCH_CLIENT, return_value=client):
-        with patch("briefcast.tools.retry.time.sleep"):
+        with patch("briefcast.retry.time.sleep"):
             result = transcribe_audio(audio_file)
 
     assert result.data == transcript_data
