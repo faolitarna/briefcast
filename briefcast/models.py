@@ -1,4 +1,12 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+
+@dataclass
+class LLMResult:
+    """Content and cost from a single LLM call."""
+
+    content: str
+    cost: float
 
 
 @dataclass
@@ -40,6 +48,7 @@ class ExtractionResult:
     overview: str
     closing: str
     chapters: list[Chapter]
+    llm_cost: float = field(default=0.0, repr=False)
 
     @classmethod
     def from_dict(cls, data: dict) -> "ExtractionResult":

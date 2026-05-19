@@ -11,6 +11,17 @@ from briefcast.tools.retry import retry_call
 
 logger = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+_YOUTUBE_RE = re.compile(r"^https?://(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)/")
+_AUDIO_FORMAT = "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best"
+
+# ---------------------------------------------------------------------------
+# Internal helpers
+# ---------------------------------------------------------------------------
+
 
 class _YtdlpLogger:
     """Routes yt-dlp output through Python logging instead of directly to stderr."""
@@ -19,6 +30,7 @@ class _YtdlpLogger:
         logger.debug("%s", msg)
 
     def info(self, msg: str) -> None:
+        # yt-dlp "info" is too chatty — demote to DEBUG
         logger.debug("%s", msg)
 
     def warning(self, msg: str) -> None:
@@ -28,10 +40,7 @@ class _YtdlpLogger:
         logger.error("%s", msg)
 
 
-_YOUTUBE_RE = re.compile(r"^https?://(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)/")
-
-
-def _fmt_bytes(n: float) -> str:
+def _format_bytes(n: float) -> str:
     for unit in ("B", "KiB", "MiB", "GiB"):
         if n < 1024:
             return f"{n:.1f}{unit}"
@@ -51,7 +60,7 @@ def _make_progress_hook(
         eta = d.get("eta")
 
         pct = 100.0 * downloaded / total if total else 0.0
-        spd = f"{_fmt_bytes(speed)}/s" if speed else "?/s"
+        spd = f"{_format_bytes(speed)}/s" if speed else "?/s"
         eta_str = f"{int(eta)}s" if eta is not None else "?s"
 
         if on_progress:
@@ -65,6 +74,13 @@ def _validate_url(url: str) -> None:
         raise InvalidURL(f"Not a YouTube URL: {url}")
 
 
+def _find_cached(work_dir: Path, title: str) -> Path | None:
+    for p in work_dir.iterdir():
+        if p.stem == title:
+            return p
+    return None
+
+
 def _trim_local(src: Path, duration_s: int) -> Path:
     """Trim audio to duration_s using ffmpeg stream-copy (no re-encoding). Cached by filename suffix."""
     dest = src.with_stem(src.stem + f".trim{duration_s}")
@@ -76,6 +92,11 @@ def _trim_local(src: Path, duration_s: int) -> Path:
         capture_output=True,
     )
     return dest
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
 
 
 def download_audio(
@@ -93,7 +114,7 @@ def download_audio(
     work_dir.mkdir(parents=True, exist_ok=True)
 
     ydl_opts = {
-        "format": "bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio/best",
+        "format": _AUDIO_FORMAT,
         "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
         "quiet": True,
         "noprogress": True,
@@ -131,10 +152,3 @@ def download_audio(
         return _trim_local(cached, trim_seconds)
 
     return cached
-
-
-def _find_cached(work_dir: Path, title: str) -> Path | None:
-    for p in work_dir.iterdir():
-        if p.stem == title:
-            return p
-    return None

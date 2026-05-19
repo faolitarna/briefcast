@@ -92,8 +92,9 @@ def extract_highlights(
         .replace("{output_language}", output_language)
         .replace("{transcript}", transcript)
     )
-    raw = call_llm([{"role": "user", "content": prompt}])
+    llm_result = call_llm([{"role": "user", "content": prompt}])
 
-    result = _parse_extraction_response(raw)
+    result = _parse_extraction_response(llm_result.content)
+    result.llm_cost = llm_result.cost
     _write_cache(result, cache_path)
     return result

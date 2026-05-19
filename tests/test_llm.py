@@ -35,7 +35,7 @@ def test_call_llm_returns_content_on_first_attempt(monkeypatch):
         mock_completion.return_value = _make_response("world")
         result = call_llm(messages)
 
-    assert result == "world"
+    assert result.content == "world"
     mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT)
 
 
@@ -46,7 +46,7 @@ def test_call_llm_returns_empty_string_as_is():
         mock_completion.return_value = _make_response("")
         result = call_llm(messages)
 
-    assert result == ""
+    assert result.content == ""
 
 
 def test_call_llm_returns_empty_string_when_content_is_none():
@@ -56,8 +56,8 @@ def test_call_llm_returns_empty_string_when_content_is_none():
         mock_completion.return_value = _make_response(None)
         result = call_llm(messages)
 
-    assert result == ""
-    assert isinstance(result, str)
+    assert result.content == ""
+    assert isinstance(result.content, str)
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ def test_call_llm_retries_on_failure_and_succeeds(monkeypatch):
     ):
         result = call_llm(messages)
 
-    assert result == "ok"
+    assert result.content == "ok"
     # Slept before attempt 2 and 3 (_RETRY_WAITS[0] and [1])
     assert mock_sleep.call_args_list == [call(_RETRY_WAITS[0]), call(_RETRY_WAITS[1])]
 
@@ -183,7 +183,7 @@ def test_call_llm_sleep_waits_match_retry_waits(monkeypatch):
 
     assert mock_sleep.call_count == len(_RETRY_WAITS)
     actual_waits = [c.args[0] for c in mock_sleep.call_args_list]
-    assert actual_waits == _RETRY_WAITS
+    assert actual_waits == list(_RETRY_WAITS)
 
 
 def test_call_llm_no_sleep_on_first_attempt(monkeypatch):

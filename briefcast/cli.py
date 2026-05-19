@@ -8,7 +8,6 @@ from pathlib import Path
 from dotenv import load_dotenv
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
 
-import briefcast.tools.llm as _llm_tools
 from briefcast.errors import (
     AssembleFailed,
     DownloadFailed,
@@ -202,7 +201,7 @@ def main() -> None:
             sys.exit(1)
 
         transcription_cost = transcription.cost
-        llm_cost = _llm_tools.accumulated_llm_cost
+        llm_cost = result.llm_cost
         total_cost = transcription_cost + llm_cost + estimated_cost
         logger.info(
             "Cost summary — transcription: ~$%.4f | LLM: ~$%.4f | TTS: ~$%.4f | total: ~$%.4f",
