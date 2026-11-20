@@ -37,7 +37,4 @@ tmp/
 # skills-lock.json is committed; skill files are reinstalled from it
 .agents/skills/
 
-# Shared dev-agents repo (symlink to ~/Projects/dev-agents — not project-owned)
-.dev-agents
-
 # uv — uv.lock is committed (app, not library — pins exact versions for reproducibility)

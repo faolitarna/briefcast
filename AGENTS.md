@@ -1,6 +1,26 @@
-# Briefcast Project Agents
+# Briefcast
 
-Project-specific rules. Shared agents in `.dev-agents/agents/`. Project agents in `.agents/agents/`.
+Audio highlight reel generator from YouTube podcasts. See `specs/briefcast-project-spec.md` for full requirements.
+
+## Tech stack
+
+Python 3.12+, ElevenLabs (transcription + TTS), LiteLLM (LLM, provider-swappable), yt-dlp, ffmpeg
+
+## Development
+
+- Package manager: uv
+- Test runner: `pytest`
+- Run single test: `pytest tests/test_<name>.py -x`
+- Run all tests: `pytest`
+
+## Project structure
+
+```
+briefcast/          # Application package (entry point: cli.py, run via __main__.py)
+tests/              # pytest tests — mock all external APIs
+specs/              # Project specifications
+output/             # Generated audio files (gitignored)
+```
 
 ## Project rules
 
@@ -10,36 +30,19 @@ Project-specific rules. Shared agents in `.dev-agents/agents/`. Project agents i
 - Tier 2 — LLM reasoning (highlight extraction, translation via LiteLLM)
 
 ### Layer boundaries
-- `main.py` — CLI entry point and pipeline orchestration
+- `briefcast/cli.py` — CLI entry point and pipeline orchestration
 - `briefcast/tools/` — all external I/O (one file per service)
 - `briefcast/models.py` — dataclasses / structured data
 - No LLM calls outside `briefcast/tools/llm.py`
 - No ElevenLabs calls outside `briefcast/tools/elevenlabs.py`
 - No ffmpeg calls outside `briefcast/tools/ffmpeg.py`
+- Node functions accept state, return dict updates — keep them thin
 
 ### Caching
 All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) cache to `./tmp/`. Reuse on re-run. Never skip cache in production paths.
 
 ### Error handling
-Follow the Failure Taxonomy in `specs/briefcast-project-spec.md`. Retryable errors use exponential backoff (max 4 attempts). Non-retryable errors halt immediately — no silent skips.
+Follow the Failure Taxonomy in `specs/briefcast-project-spec.md`. Retryable errors use exponential backoff (max 4 attempts). Non-retryable errors halt immediately — no silent skips. All API-calling code must support this retry strategy.
 
-## Workflow
-
-Default: `specs-facilitator -> specs-developer -> feature-developer -> feature-tester -> code-reviewer -> documentation-developer -> commit`
-
-## Agent inventory
-
-Shared (in `.dev-agents/agents/`):
-- specs-facilitator — clarify spec drafts
-- specs-developer — write bounded implementation specs
-- feature-developer — implement one bounded spec step
-- feature-tester — write focused tests for changed behavior
-- code-reviewer — review changed scope before commit
-- documentation-developer — add minimal code documentation
-
-Project-specific (in `.agents/agents/`):
-<!-- none yet -->
-
-## Lookup precedence
-
-LLM checks `.agents/agents/<name>/` before `.dev-agents/agents/<name>/`. Local override wins.
+### Secrets
+Never commit .env or API keys.
