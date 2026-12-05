@@ -36,6 +36,11 @@ _ISO3_TO_LANG = {"ENG": "EN", "POL": "PL", "DEU": "DE"}
 _DEFAULT_COST_PER_1K_CHARS = "0.30"
 
 
+def _format_cost(cost: float) -> str:
+    """A zero cost means the step reused its cache, so say that instead of $0.0000."""
+    return f"~${cost:.4f}" if cost > 0 else "$0 (cached)"
+
+
 def main() -> None:
     load_dotenv()
 
@@ -67,6 +72,7 @@ def main() -> None:
 
     work_dir = Path("tmp") / url_hash
     work_dir.mkdir(parents=True, exist_ok=True)
+    trim_tag = f"_trim{args.trim}" if args.trim is not None else ""
 
     with Progress(
         SpinnerColumn(),
@@ -129,7 +135,7 @@ def main() -> None:
         try:
             result = extract_highlights(
                 transcript["text"],
-                work_dir / f"chapters_{lang.lower()}.json",
+                work_dir / f"chapters_{lang.lower()}{trim_tag}.json",
                 output_language=_LANG_NAMES[lang],
             )
         except NoHighlightsFound as exc:
@@ -171,15 +177,15 @@ def main() -> None:
         logger.info("Synthesising overview, %d chapter(s), closing...", len(chapters))
         lang_lower = lang.lower()
         segments = [
-            AudioSegment(text=result.overview, cache_name=f"overview_{lang_lower}"),
+            AudioSegment(text=result.overview, cache_name=f"overview_{lang_lower}{trim_tag}"),
             *[
                 AudioSegment(
                     text=f'{ch.title}<break time="1.5s"/>{ch.script}',
-                    cache_name=f"ch_{i}_{lang_lower}",
+                    cache_name=f"ch_{i}_{lang_lower}{trim_tag}",
                 )
                 for i, ch in enumerate(chapters)
             ],
-            AudioSegment(text=result.closing, cache_name=f"closing_{lang_lower}"),
+            AudioSegment(text=result.closing, cache_name=f"closing_{lang_lower}{trim_tag}"),
         ]
         tts_task = progress.add_task("Synthesising...", total=len(segments))
 
@@ -200,7 +206,7 @@ def main() -> None:
         try:
             output_path = concat_to_m4a(
                 audio_paths,
-                work_dir / f"output_{lang_lower}.m4a",
+                work_dir / f"output_{lang_lower}{trim_tag}.m4a",
             )
         except AssembleFailed as exc:
             logger.error("Assembly failed: %s", exc)
@@ -210,9 +216,9 @@ def main() -> None:
         llm_cost = result.llm_cost
         total_cost = transcription_cost + llm_cost + estimated_cost
         logger.info(
-            "Cost summary — transcription: ~$%.4f | LLM: ~$%.4f | TTS: ~$%.4f | total: ~$%.4f",
-            transcription_cost,
-            llm_cost,
+            "Cost summary — transcription: %s | LLM: %s | TTS: ~$%.4f | total: ~$%.4f",
+            _format_cost(transcription_cost),
+            _format_cost(llm_cost),
             estimated_cost,
             total_cost,
         )

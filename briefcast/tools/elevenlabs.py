@@ -53,7 +53,7 @@ def _get_client() -> ElevenLabs:
     """Lazy init — ensures client is created after load_dotenv() has run."""
     global _client
     if _client is None:
-        _client = ElevenLabs()
+        _client = ElevenLabs(api_key=os.environ["ELEVENLABS_API_KEY"])
     return _client
 
 
