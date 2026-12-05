@@ -8,7 +8,9 @@ Design principles used here:
 - tmp_path fixture (built into pytest) for throwaway directories.
 """
 
-from unittest.mock import patch
+from collections.abc import Callable
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -20,7 +22,7 @@ from briefcast.tools.youtube import _find_cached, download_audio
 # ---------------------------------------------------------------------------
 
 
-def test_find_cached_returns_path_when_file_exists(tmp_path):
+def test_find_cached_returns_path_when_file_exists(tmp_path: Path) -> None:
     """When a file with the matching title stem exists, return its full path."""
     (tmp_path / "My Video.webm").touch()
 
@@ -29,7 +31,7 @@ def test_find_cached_returns_path_when_file_exists(tmp_path):
     assert result == tmp_path / "My Video.webm"
 
 
-def test_find_cached_returns_none_when_no_match(tmp_path):
+def test_find_cached_returns_none_when_no_match(tmp_path: Path) -> None:
     """When no file matches the title, return None."""
     (tmp_path / "Other Video.webm").touch()
 
@@ -38,7 +40,7 @@ def test_find_cached_returns_none_when_no_match(tmp_path):
     assert result is None
 
 
-def test_find_cached_returns_none_for_empty_dir(tmp_path):
+def test_find_cached_returns_none_for_empty_dir(tmp_path: Path) -> None:
     """An empty directory has no matches — should not crash."""
     result = _find_cached(tmp_path, "My Video")
 
@@ -54,7 +56,7 @@ def test_find_cached_returns_none_for_empty_dir(tmp_path):
         "All [Special]*Chars?Here",
     ],
 )
-def test_find_cached_handles_special_characters(tmp_path, title):
+def test_find_cached_handles_special_characters(tmp_path: Path, title: str) -> None:
     """Titles with glob-special characters ([ ] * ?) must match exactly.
 
     This is the scenario that was broken with the old glob_escape approach.
@@ -67,7 +69,7 @@ def test_find_cached_handles_special_characters(tmp_path, title):
     assert result == tmp_path / f"{title}.m4a"
 
 
-def test_find_cached_ignores_partial_stem_match(tmp_path):
+def test_find_cached_ignores_partial_stem_match(tmp_path: Path) -> None:
     """A file whose stem is a substring of the title must not match."""
     (tmp_path / "My Video Extended.webm").touch()
 
@@ -96,7 +98,7 @@ FAKE_URL = "https://www.youtube.com/watch?v=fake"
         "",
     ],
 )
-def test_raises_invalid_url_for_non_youtube_domains(tmp_path, url):
+def test_raises_invalid_url_for_non_youtube_domains(tmp_path: Path, url: str) -> None:
     with pytest.raises(InvalidURL):
         download_audio(url, work_dir=tmp_path)
 
@@ -111,7 +113,7 @@ def test_raises_invalid_url_for_non_youtube_domains(tmp_path, url):
         "https://www.youtube.com/shorts/abc123",
     ],
 )
-def test_accepts_valid_youtube_urls(tmp_path, make_ydl_context, url):
+def test_accepts_valid_youtube_urls(tmp_path: Path, make_ydl_context: Callable[..., MagicMock], url: str) -> None:
     expected_path = tmp_path / "My Video.webm"
     ctx = make_ydl_context(title="My Video", filename=str(expected_path))
     ctx.extract_info.side_effect = [{"title": "My Video"}, {"title": "My Video"}]
@@ -125,7 +127,9 @@ def test_accepts_valid_youtube_urls(tmp_path, make_ydl_context, url):
 # --- DownloadFailed errors ---
 
 
-def test_raises_download_failed_when_metadata_returns_none(tmp_path, make_ydl_context):
+def test_raises_download_failed_when_metadata_returns_none(
+    tmp_path: Path, make_ydl_context: Callable[..., MagicMock]
+) -> None:
     ctx = make_ydl_context()
     ctx.extract_info.return_value = None
 
@@ -134,7 +138,9 @@ def test_raises_download_failed_when_metadata_returns_none(tmp_path, make_ydl_co
             download_audio(FAKE_URL, work_dir=tmp_path)
 
 
-def test_raises_download_failed_when_download_returns_none(tmp_path, make_ydl_context):
+def test_raises_download_failed_when_download_returns_none(
+    tmp_path: Path, make_ydl_context: Callable[..., MagicMock]
+) -> None:
     ctx = make_ydl_context(title="My Video")
     ctx.extract_info.side_effect = [{"title": "My Video"}, None]
 
@@ -146,7 +152,7 @@ def test_raises_download_failed_when_download_returns_none(tmp_path, make_ydl_co
 # --- Cache / download happy paths ---
 
 
-def test_returns_cached_file_without_downloading(tmp_path, make_ydl_context):
+def test_returns_cached_file_without_downloading(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
     """If a file with the video title already exists, return it immediately.
 
     extract_info is only called once (metadata) — the cache hit causes an
@@ -163,7 +169,7 @@ def test_returns_cached_file_without_downloading(tmp_path, make_ydl_context):
     ctx.extract_info.assert_called_once()
 
 
-def test_downloads_when_cache_miss(tmp_path, make_ydl_context):
+def test_downloads_when_cache_miss(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
     """When no cached file exists, perform the download and return the path
     reported by prepare_filename.
     """
@@ -177,7 +183,7 @@ def test_downloads_when_cache_miss(tmp_path, make_ydl_context):
     assert result == expected_path
 
 
-def test_creates_work_dir_if_missing(tmp_path, make_ydl_context):
+def test_creates_work_dir_if_missing(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
     """work_dir is created if it does not exist."""
     new_dir = tmp_path / "deep" / "subdir"
     assert not new_dir.exists()
@@ -195,7 +201,7 @@ def test_creates_work_dir_if_missing(tmp_path, make_ydl_context):
 # --- Retry ---
 
 
-def test_download_retries_on_failure_and_succeeds(tmp_path, make_ydl_context):
+def test_download_retries_on_failure_and_succeeds(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
     """yt-dlp fails twice, succeeds on third attempt."""
     import yt_dlp
 
@@ -222,7 +228,7 @@ def test_download_retries_on_failure_and_succeeds(tmp_path, make_ydl_context):
 # --- trim_seconds ---
 
 
-def test_trim_seconds_trims_to_given_duration(tmp_path, make_ydl_context):
+def test_trim_seconds_trims_to_given_duration(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
     """trim_seconds=90 calls _trim_local with 90."""
     from unittest.mock import patch as _patch
 
@@ -241,7 +247,7 @@ def test_trim_seconds_trims_to_given_duration(tmp_path, make_ydl_context):
     assert result == trimmed_path
 
 
-def test_no_trim_by_default(tmp_path, make_ydl_context):
+def test_no_trim_by_default(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
     """Without trim_seconds, _trim_local is never called."""
     from unittest.mock import patch as _patch
 
@@ -263,7 +269,7 @@ def test_no_trim_by_default(tmp_path, make_ydl_context):
 # ---------------------------------------------------------------------------
 
 
-def test_make_progress_hook_calls_on_progress_when_downloading():
+def test_make_progress_hook_calls_on_progress_when_downloading() -> None:
     from briefcast.tools.youtube import _make_progress_hook
 
     calls = []
@@ -285,7 +291,7 @@ def test_make_progress_hook_calls_on_progress_when_downloading():
     assert calls[0][2] == "30s"
 
 
-def test_make_progress_hook_handles_unknown_total():
+def test_make_progress_hook_handles_unknown_total() -> None:
     from briefcast.tools.youtube import _make_progress_hook
 
     calls = []
@@ -296,14 +302,14 @@ def test_make_progress_hook_handles_unknown_total():
     assert calls[0] == pytest.approx(0.0)
 
 
-def test_make_progress_hook_does_nothing_without_callback():
+def test_make_progress_hook_does_nothing_without_callback() -> None:
     from briefcast.tools.youtube import _make_progress_hook
 
     hook = _make_progress_hook(None)
     hook({"status": "downloading", "downloaded_bytes": 100, "total_bytes": 1000})
 
 
-def test_make_progress_hook_ignores_non_downloading_status():
+def test_make_progress_hook_ignores_non_downloading_status() -> None:
     from briefcast.tools.youtube import _make_progress_hook
 
     calls = []
@@ -314,7 +320,7 @@ def test_make_progress_hook_ignores_non_downloading_status():
     assert calls == []
 
 
-def test_download_audio_accepts_on_progress_param(tmp_path, make_ydl_context):
+def test_download_audio_accepts_on_progress_param(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
     from briefcast.tools.youtube import download_audio
 
     expected_path = tmp_path / "My Video.webm"

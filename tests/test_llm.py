@@ -16,7 +16,7 @@ from briefcast.tools.llm import _DEFAULT_MODEL, _REASONING_EFFORT, call_llm
 # ---------------------------------------------------------------------------
 
 
-def _make_response(content: str) -> MagicMock:
+def _make_response(content: str | None) -> MagicMock:
     """Build a minimal litellm response mock."""
     response = MagicMock()
     response.choices[0].message.content = content
@@ -28,7 +28,7 @@ def _make_response(content: str) -> MagicMock:
 # ---------------------------------------------------------------------------
 
 
-def test_call_llm_returns_content_on_first_attempt(monkeypatch):
+def test_call_llm_returns_content_on_first_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hello"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
@@ -39,7 +39,7 @@ def test_call_llm_returns_content_on_first_attempt(monkeypatch):
     mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT)
 
 
-def test_call_llm_returns_empty_string_as_is():
+def test_call_llm_returns_empty_string_as_is() -> None:
     """Empty content is returned without raising — caller validates."""
     messages = [{"role": "user", "content": "hello"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
@@ -49,7 +49,7 @@ def test_call_llm_returns_empty_string_as_is():
     assert result.content == ""
 
 
-def test_call_llm_returns_empty_string_when_content_is_none():
+def test_call_llm_returns_empty_string_when_content_is_none() -> None:
     """LiteLLM returns None content for tool calls / no-text responses — must be coerced to str."""
     messages = [{"role": "user", "content": "hello"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
@@ -65,7 +65,7 @@ def test_call_llm_returns_empty_string_when_content_is_none():
 # ---------------------------------------------------------------------------
 
 
-def test_call_llm_uses_explicit_model_argument(monkeypatch):
+def test_call_llm_uses_explicit_model_argument(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
@@ -77,7 +77,7 @@ def test_call_llm_uses_explicit_model_argument(monkeypatch):
     )
 
 
-def test_call_llm_uses_env_var_when_no_argument(monkeypatch):
+def test_call_llm_uses_env_var_when_no_argument(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_MODEL", "openai/gpt-4o-mini")
     messages = [{"role": "user", "content": "hi"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
@@ -89,7 +89,7 @@ def test_call_llm_uses_env_var_when_no_argument(monkeypatch):
     )
 
 
-def test_call_llm_falls_back_to_default_when_no_env_or_argument(monkeypatch):
+def test_call_llm_falls_back_to_default_when_no_env_or_argument(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
@@ -99,7 +99,7 @@ def test_call_llm_falls_back_to_default_when_no_env_or_argument(monkeypatch):
     mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT)
 
 
-def test_explicit_model_overrides_env_var(monkeypatch):
+def test_explicit_model_overrides_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("LLM_MODEL", "openai/gpt-4o-mini")
     messages = [{"role": "user", "content": "hi"}]
     with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
@@ -116,7 +116,7 @@ def test_explicit_model_overrides_env_var(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
-def test_call_llm_retries_on_failure_and_succeeds(monkeypatch):
+def test_call_llm_retries_on_failure_and_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
     """Fails twice, succeeds on third attempt — no LLMFailed raised."""
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
@@ -133,7 +133,7 @@ def test_call_llm_retries_on_failure_and_succeeds(monkeypatch):
     assert mock_sleep.call_args_list == [call(_RETRY_WAITS[0]), call(_RETRY_WAITS[1])]
 
 
-def test_call_llm_raises_llm_failed_after_4_failures(monkeypatch):
+def test_call_llm_raises_llm_failed_after_4_failures(monkeypatch: pytest.MonkeyPatch) -> None:
     """All 4 attempts fail — must raise LLMFailed."""
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
@@ -149,7 +149,7 @@ def test_call_llm_raises_llm_failed_after_4_failures(monkeypatch):
             call_llm(messages)
 
 
-def test_call_llm_makes_exactly_4_attempts_on_full_failure(monkeypatch):
+def test_call_llm_makes_exactly_4_attempts_on_full_failure(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
 
@@ -166,7 +166,7 @@ def test_call_llm_makes_exactly_4_attempts_on_full_failure(monkeypatch):
     assert mock_completion.call_count == 4
 
 
-def test_call_llm_sleep_waits_match_retry_waits(monkeypatch):
+def test_call_llm_sleep_waits_match_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
     """Sleeps must be exactly _RETRY_WAITS values (no sleep on first attempt)."""
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
@@ -186,7 +186,7 @@ def test_call_llm_sleep_waits_match_retry_waits(monkeypatch):
     assert actual_waits == list(_RETRY_WAITS)
 
 
-def test_call_llm_no_sleep_on_first_attempt(monkeypatch):
+def test_call_llm_no_sleep_on_first_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
     """First attempt must not sleep."""
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
@@ -200,7 +200,7 @@ def test_call_llm_no_sleep_on_first_attempt(monkeypatch):
     mock_sleep.assert_not_called()
 
 
-def test_call_llm_failed_message_includes_underlying_error(monkeypatch):
+def test_call_llm_failed_message_includes_underlying_error(monkeypatch: pytest.MonkeyPatch) -> None:
     """LLMFailed message must include the last error — primary debugging signal on exhaustion."""
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]
@@ -216,7 +216,7 @@ def test_call_llm_failed_message_includes_underlying_error(monkeypatch):
             call_llm(messages)
 
 
-def test_call_llm_passes_reasoning_effort(monkeypatch):
+def test_call_llm_passes_reasoning_effort(monkeypatch: pytest.MonkeyPatch) -> None:
     """reasoning_effort constant is forwarded to litellm.completion()."""
     monkeypatch.delenv("LLM_MODEL", raising=False)
     messages = [{"role": "user", "content": "hi"}]

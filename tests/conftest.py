@@ -4,13 +4,14 @@ Fixtures defined here are automatically available in every test file —
 pytest discovers this file by convention (no imports needed).
 """
 
+from collections.abc import Callable
 from unittest.mock import MagicMock
 
 import pytest
 
 
 @pytest.fixture
-def make_ydl_context():
+def make_ydl_context() -> Callable[..., MagicMock]:
     """Factory fixture that builds a fake yt_dlp.YoutubeDL context manager.
 
     Why a factory instead of a plain fixture?

@@ -4,6 +4,7 @@ All tests mock the ElevenLabs client; no real API calls are made.
 """
 
 import json
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -28,14 +29,19 @@ def _make_client(audio_bytes: bytes = b"MP3DATA") -> MagicMock:
     return client
 
 
-def _call_synthesise(client, tmp_path, segments=None, **kwargs):
+def _call_synthesise(
+    client: MagicMock,
+    tmp_path: Path,
+    segments: list[AudioSegment] | None = None,
+    lang: str = "EN",
+) -> list[Path]:
     """Helper — call synthesise_audio with mocked client and sensible defaults."""
     from briefcast.tools.elevenlabs import synthesise_audio
 
     if segments is None:
         segments = [_make_segment()]
     with patch(PATCH_CLIENT, return_value=client):
-        return synthesise_audio(segments, tmp_path, **kwargs)
+        return synthesise_audio(segments, tmp_path, lang=lang)
 
 
 # ---------------------------------------------------------------------------
@@ -43,7 +49,7 @@ def _call_synthesise(client, tmp_path, segments=None, **kwargs):
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_audio_returns_one_path_per_segment(tmp_path):
+def test_synthesise_audio_returns_one_path_per_segment(tmp_path: Path) -> None:
     """synthesise_audio() returns one Path per segment."""
     segments = [_make_segment(cache_name="alpha"), _make_segment(cache_name="beta")]
     client = _make_client()
@@ -55,7 +61,7 @@ def test_synthesise_audio_returns_one_path_per_segment(tmp_path):
     assert paths[1] == tmp_path / "beta.mp3"
 
 
-def test_synthesise_audio_writes_audio_bytes_to_file(tmp_path):
+def test_synthesise_audio_writes_audio_bytes_to_file(tmp_path: Path) -> None:
     """Bytes from ElevenLabs client are written to mp3 files."""
     client = _make_client(audio_bytes=b"FAKEMP3")
 
@@ -64,7 +70,7 @@ def test_synthesise_audio_writes_audio_bytes_to_file(tmp_path):
     assert paths[0].read_bytes() == b"FAKEMP3"
 
 
-def test_synthesise_audio_wraps_text_in_speak_tags(tmp_path):
+def test_synthesise_audio_wraps_text_in_speak_tags(tmp_path: Path) -> None:
     """TTS text is wrapped in <speak> tags."""
     segment = _make_segment(text="Hello world.")
     client = _make_client()
@@ -76,7 +82,7 @@ def test_synthesise_audio_wraps_text_in_speak_tags(tmp_path):
     assert text_arg == "<speak>Hello world.</speak>"
 
 
-def test_synthesise_audio_preserves_ssml_in_text(tmp_path):
+def test_synthesise_audio_preserves_ssml_in_text(tmp_path: Path) -> None:
     """SSML content like <break> inside segment text is preserved."""
     segment = _make_segment(text='My Title<break time="1.5s"/>My script body.')
     client = _make_client()
@@ -88,7 +94,7 @@ def test_synthesise_audio_preserves_ssml_in_text(tmp_path):
     assert text_arg == '<speak>My Title<break time="1.5s"/>My script body.</speak>'
 
 
-def test_synthesise_audio_uses_correct_voice_and_model(tmp_path, monkeypatch):
+def test_synthesise_audio_uses_correct_voice_and_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """EN voice ID and model ID match configured constants (env var cleared to test fallback)."""
     from briefcast.tools.elevenlabs import _DEFAULT_VOICE_IDS, _TTS_MODEL_ID
 
@@ -102,7 +108,7 @@ def test_synthesise_audio_uses_correct_voice_and_model(tmp_path, monkeypatch):
     assert call_kwargs["model_id"] == _TTS_MODEL_ID
 
 
-def test_synthesise_audio_uses_correct_output_format(tmp_path):
+def test_synthesise_audio_uses_correct_output_format(tmp_path: Path) -> None:
     """output_format must be mp3_44100_128 to guarantee audio quality."""
     client = _make_client()
 
@@ -117,7 +123,7 @@ def test_synthesise_audio_uses_correct_output_format(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_audio_skips_api_when_cache_exists(tmp_path):
+def test_synthesise_audio_skips_api_when_cache_exists(tmp_path: Path) -> None:
     """If cache file already exists, the ElevenLabs API is not called."""
     cache_file = tmp_path / "seg_0_en.mp3"
     cache_file.write_bytes(b"CACHED")
@@ -129,7 +135,7 @@ def test_synthesise_audio_skips_api_when_cache_exists(tmp_path):
     assert paths[0] == cache_file
 
 
-def test_synthesise_audio_partial_cache_only_calls_api_for_missing(tmp_path):
+def test_synthesise_audio_partial_cache_only_calls_api_for_missing(tmp_path: Path) -> None:
     """With 2 segments where first is cached, only second triggers an API call."""
     (tmp_path / "alpha.mp3").write_bytes(b"CACHED")
     client = _make_client()
@@ -145,7 +151,7 @@ def test_synthesise_audio_partial_cache_only_calls_api_for_missing(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_audio_raises_tts_failed_when_spoken_chars_exceed_2500(tmp_path):
+def test_synthesise_audio_raises_tts_failed_when_spoken_chars_exceed_2500(tmp_path: Path) -> None:
     """If spoken chars > 2500, TTSFailed raised before any API call."""
     segment = _make_segment(text="x" * 2501)
     client = _make_client()
@@ -156,7 +162,7 @@ def test_synthesise_audio_raises_tts_failed_when_spoken_chars_exceed_2500(tmp_pa
     client.text_to_speech.convert.assert_not_called()
 
 
-def test_synthesise_audio_allows_spoken_chars_exactly_2500(tmp_path):
+def test_synthesise_audio_allows_spoken_chars_exactly_2500(tmp_path: Path) -> None:
     """Exactly 2500 spoken chars is accepted."""
     segment = _make_segment(text="x" * 2500)
     client = _make_client()
@@ -166,7 +172,7 @@ def test_synthesise_audio_allows_spoken_chars_exactly_2500(tmp_path):
     assert len(paths) == 1
 
 
-def test_synthesise_audio_excludes_ssml_tags_from_char_count(tmp_path):
+def test_synthesise_audio_excludes_ssml_tags_from_char_count(tmp_path: Path) -> None:
     """SSML tags are not counted toward the 2500 char limit."""
     # 2500 spoken chars + SSML break tag = over 2500 total but under 2500 spoken
     segment = _make_segment(text='x' * 2500 + '<break time="1.5s"/>')
@@ -182,7 +188,7 @@ def test_synthesise_audio_excludes_ssml_tags_from_char_count(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_audio_retries_on_api_error_and_raises_tts_failed(tmp_path):
+def test_synthesise_audio_retries_on_api_error_and_raises_tts_failed(tmp_path: Path) -> None:
     """Transient ApiError causes retries; after 4 attempts total, TTSFailed is raised."""
     from elevenlabs.core import ApiError
 
@@ -197,7 +203,7 @@ def test_synthesise_audio_retries_on_api_error_and_raises_tts_failed(tmp_path):
     assert client.text_to_speech.convert.call_count == 4  # 1 + 3 retries
 
 
-def test_synthesise_audio_raises_quota_exceeded_on_quota_error(tmp_path):
+def test_synthesise_audio_raises_quota_exceeded_on_quota_error(tmp_path: Path) -> None:
     """A quota_exceeded ApiError raises QuotaExceeded immediately (non-retryable)."""
     from elevenlabs.core import ApiError
 
@@ -212,7 +218,7 @@ def test_synthesise_audio_raises_quota_exceeded_on_quota_error(tmp_path):
     assert client.text_to_speech.convert.call_count == 1  # no retry
 
 
-def test_synthesise_audio_uses_en_voice_by_default(tmp_path, monkeypatch):
+def test_synthesise_audio_uses_en_voice_by_default(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """lang='EN' selects the EN fallback voice ID (env var cleared to test fallback)."""
     from briefcast.tools.elevenlabs import _DEFAULT_VOICE_IDS
 
@@ -225,7 +231,7 @@ def test_synthesise_audio_uses_en_voice_by_default(tmp_path, monkeypatch):
     assert call_kwargs["voice_id"] == _DEFAULT_VOICE_IDS["EN"]
 
 
-def test_synthesise_audio_env_var_overrides_fallback_voice(tmp_path, monkeypatch):
+def test_synthesise_audio_env_var_overrides_fallback_voice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """ELEVENLABS_VOICE_PL env var takes precedence over fallback dict."""
     monkeypatch.setenv("ELEVENLABS_VOICE_PL", "custom-pl-voice-id")
     client = _make_client()
@@ -236,7 +242,9 @@ def test_synthesise_audio_env_var_overrides_fallback_voice(tmp_path, monkeypatch
     assert call_kwargs["voice_id"] == "custom-pl-voice-id"
 
 
-def test_synthesise_audio_raises_tts_failed_when_no_voice_configured(tmp_path, monkeypatch):
+def test_synthesise_audio_raises_tts_failed_when_no_voice_configured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """TTSFailed raised (before API call) when no voice ID configured for language."""
     monkeypatch.delenv("ELEVENLABS_VOICE_PL", raising=False)
     client = _make_client()
@@ -252,7 +260,7 @@ def test_synthesise_audio_raises_tts_failed_when_no_voice_configured(tmp_path, m
 # ---------------------------------------------------------------------------
 
 
-def test_check_quota_raises_when_insufficient(monkeypatch):
+def test_check_quota_raises_when_insufficient(monkeypatch: pytest.MonkeyPatch) -> None:
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
@@ -263,7 +271,7 @@ def test_check_quota_raises_when_insufficient(monkeypatch):
             check_quota(1000)
 
 
-def test_check_quota_passes_when_sufficient(monkeypatch):
+def test_check_quota_passes_when_sufficient(monkeypatch: pytest.MonkeyPatch) -> None:
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
@@ -273,7 +281,7 @@ def test_check_quota_passes_when_sufficient(monkeypatch):
         check_quota(4000)  # should not raise
 
 
-def test_check_quota_passes_when_exactly_enough(monkeypatch):
+def test_check_quota_passes_when_exactly_enough(monkeypatch: pytest.MonkeyPatch) -> None:
     from briefcast.tools.elevenlabs import check_quota
 
     client = MagicMock()
@@ -283,7 +291,7 @@ def test_check_quota_passes_when_exactly_enough(monkeypatch):
         check_quota(5000)  # should not raise
 
 
-def test_check_quota_skips_when_missing_permissions(monkeypatch):
+def test_check_quota_skips_when_missing_permissions(monkeypatch: pytest.MonkeyPatch) -> None:
     from elevenlabs.core import ApiError
 
     from briefcast.tools.elevenlabs import check_quota
@@ -314,7 +322,7 @@ def _make_scribe_response(data: dict) -> MagicMock:
     return response
 
 
-def test_transcribe_audio_returns_cached_data_without_api_call(tmp_path):
+def test_transcribe_audio_returns_cached_data_without_api_call(tmp_path: Path) -> None:
     from briefcast.tools.elevenlabs import transcribe_audio
 
     audio_file = tmp_path / "audio.webm"
@@ -332,7 +340,7 @@ def test_transcribe_audio_returns_cached_data_without_api_call(tmp_path):
     assert result.cost == 0.0
 
 
-def test_transcribe_audio_calls_api_and_writes_cache(tmp_path):
+def test_transcribe_audio_calls_api_and_writes_cache(tmp_path: Path) -> None:
     from briefcast.tools.elevenlabs import transcribe_audio
 
     audio_file = tmp_path / "audio.webm"
@@ -351,7 +359,7 @@ def test_transcribe_audio_calls_api_and_writes_cache(tmp_path):
     assert json.loads(cache_file.read_text()) == transcript_data
 
 
-def test_transcribe_audio_retries_on_transient_api_error(tmp_path):
+def test_transcribe_audio_retries_on_transient_api_error(tmp_path: Path) -> None:
     from elevenlabs.core import ApiError
 
     from briefcast.tools.elevenlabs import transcribe_audio
@@ -374,7 +382,7 @@ def test_transcribe_audio_retries_on_transient_api_error(tmp_path):
     assert client.speech_to_text.convert.call_count == 2
 
 
-def test_transcribe_audio_raises_quota_exceeded_immediately(tmp_path):
+def test_transcribe_audio_raises_quota_exceeded_immediately(tmp_path: Path) -> None:
     from elevenlabs.core import ApiError
 
     from briefcast.tools.elevenlabs import transcribe_audio
@@ -398,7 +406,7 @@ def test_transcribe_audio_raises_quota_exceeded_immediately(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_synthesise_audio_calls_on_segment_done_for_all_segments(tmp_path):
+def test_synthesise_audio_calls_on_segment_done_for_all_segments(tmp_path: Path) -> None:
     """on_segment_done(i) called once per segment after synthesis."""
     segments = [_make_segment(cache_name="a"), _make_segment(cache_name="b"), _make_segment(cache_name="c")]
     client = _make_client()
@@ -412,7 +420,7 @@ def test_synthesise_audio_calls_on_segment_done_for_all_segments(tmp_path):
     assert done_calls == [0, 1, 2]
 
 
-def test_synthesise_audio_calls_on_segment_done_for_cached_segments(tmp_path):
+def test_synthesise_audio_calls_on_segment_done_for_cached_segments(tmp_path: Path) -> None:
     """on_segment_done(i) called even when segment is served from cache."""
     (tmp_path / "seg_0_en.mp3").write_bytes(b"CACHED")
     done_calls: list[int] = []
@@ -426,7 +434,7 @@ def test_synthesise_audio_calls_on_segment_done_for_cached_segments(tmp_path):
     assert done_calls == [0]
 
 
-def test_synthesise_audio_works_without_on_segment_done(tmp_path):
+def test_synthesise_audio_works_without_on_segment_done(tmp_path: Path) -> None:
     """on_segment_done defaults to None — no crash when omitted."""
     client = _make_client()
 

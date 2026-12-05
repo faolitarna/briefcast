@@ -3,6 +3,7 @@
 All tests mock subprocess.run; no real ffmpeg calls are made.
 """
 
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -24,7 +25,7 @@ def _fake_success(returncode: int = 0) -> MagicMock:
 # ---------------------------------------------------------------------------
 
 
-def test_concat_to_m4a_returns_output_path(tmp_path):
+def test_concat_to_m4a_returns_output_path(tmp_path: Path) -> None:
     """concat_to_m4a() returns the output_path it was given."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -37,7 +38,7 @@ def test_concat_to_m4a_returns_output_path(tmp_path):
     assert result == output_path
 
 
-def test_concat_to_m4a_calls_ffmpeg_subprocess(tmp_path):
+def test_concat_to_m4a_calls_ffmpeg_subprocess(tmp_path: Path) -> None:
     """concat_to_m4a() invokes ffmpeg via subprocess.run."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -49,7 +50,7 @@ def test_concat_to_m4a_calls_ffmpeg_subprocess(tmp_path):
     assert cmd[0] == "ffmpeg"
 
 
-def test_concat_to_m4a_passes_input_file_to_ffmpeg(tmp_path):
+def test_concat_to_m4a_passes_input_file_to_ffmpeg(tmp_path: Path) -> None:
     """Each chapter path is passed as a -i flag to ffmpeg."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -65,7 +66,7 @@ def test_concat_to_m4a_passes_input_file_to_ffmpeg(tmp_path):
     assert str(ch1) in cmd
 
 
-def test_concat_to_m4a_output_path_in_ffmpeg_command(tmp_path):
+def test_concat_to_m4a_output_path_in_ffmpeg_command(tmp_path: Path) -> None:
     """The output path appears as the last argument in the ffmpeg command."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -78,7 +79,7 @@ def test_concat_to_m4a_output_path_in_ffmpeg_command(tmp_path):
     assert cmd[-1] == str(output_path)
 
 
-def test_concat_to_m4a_encodes_aac_lc_128k(tmp_path):
+def test_concat_to_m4a_encodes_aac_lc_128k(tmp_path: Path) -> None:
     """ffmpeg command must specify AAC codec at 128 kbps."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -94,7 +95,7 @@ def test_concat_to_m4a_encodes_aac_lc_128k(tmp_path):
     assert cmd[idx + 1] == "128k"
 
 
-def test_concat_to_m4a_sets_sample_rate_44100(tmp_path):
+def test_concat_to_m4a_sets_sample_rate_44100(tmp_path: Path) -> None:
     """ffmpeg command must set sample rate to 44100 Hz."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -107,7 +108,7 @@ def test_concat_to_m4a_sets_sample_rate_44100(tmp_path):
     assert cmd[idx + 1] == "44100"
 
 
-def test_concat_to_m4a_applies_loudnorm_filter(tmp_path):
+def test_concat_to_m4a_applies_loudnorm_filter(tmp_path: Path) -> None:
     """filter_complex must include loudnorm=I=-16 to normalise output loudness."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -120,7 +121,7 @@ def test_concat_to_m4a_applies_loudnorm_filter(tmp_path):
     assert "I=-16" in filter_str
 
 
-def test_concat_to_m4a_multi_chapter_includes_silence(tmp_path):
+def test_concat_to_m4a_multi_chapter_includes_silence(tmp_path: Path) -> None:
     """With multiple chapters, the filter_complex references silence (anullsrc)."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -134,7 +135,7 @@ def test_concat_to_m4a_multi_chapter_includes_silence(tmp_path):
     assert "anullsrc" in filter_str
 
 
-def test_concat_to_m4a_single_chapter_no_silence(tmp_path):
+def test_concat_to_m4a_single_chapter_no_silence(tmp_path: Path) -> None:
     """With a single chapter, no silence padding is needed."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -151,7 +152,7 @@ def test_concat_to_m4a_single_chapter_no_silence(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_concat_to_m4a_raises_concat_to_m4a_failed_on_nonzero_exit(tmp_path):
+def test_concat_to_m4a_raises_concat_to_m4a_failed_on_nonzero_exit(tmp_path: Path) -> None:
     """Any non-zero ffmpeg exit code raises AssembleFailed (non-retryable)."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -164,7 +165,7 @@ def test_concat_to_m4a_raises_concat_to_m4a_failed_on_nonzero_exit(tmp_path):
             concat_to_m4a([tmp_path / "ch_0.mp3"], tmp_path / "output.m4a")
 
 
-def test_concat_to_m4a_error_message_includes_stderr(tmp_path):
+def test_concat_to_m4a_error_message_includes_stderr(tmp_path: Path) -> None:
     """AssembleFailed message includes ffmpeg stderr for diagnosis."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
@@ -177,7 +178,7 @@ def test_concat_to_m4a_error_message_includes_stderr(tmp_path):
             concat_to_m4a([tmp_path / "ch_0.mp3"], tmp_path / "output.m4a")
 
 
-def test_concat_to_m4a_raises_when_no_audio_paths(tmp_path):
+def test_concat_to_m4a_raises_when_no_audio_paths(tmp_path: Path) -> None:
     """Empty audio_paths raises AssembleFailed immediately, before calling ffmpeg."""
     from briefcast.tools.ffmpeg import concat_to_m4a
 
