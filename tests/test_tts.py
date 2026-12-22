@@ -127,6 +127,16 @@ def test_timeout_is_retried(openrouter: FakeOpenRouter, tmp_path: Path) -> None:
     assert speech.audio_paths[0].read_bytes() == b"MP3"
 
 
+def test_temporary_error_without_a_body_is_retried(openrouter: FakeOpenRouter, tmp_path: Path) -> None:
+    """A gateway can answer without a body, and the SDK then fails while it builds its own error."""
+    openrouter.answers.append((502, b""))
+    openrouter.answer_speech(b"MP3")
+
+    speech = synthesise_audio([_OVERVIEW], tmp_path, lang="PL")
+
+    assert speech.audio_paths[0].read_bytes() == b"MP3"
+
+
 def test_gives_up_after_four_attempts_and_leaves_no_file(openrouter: FakeOpenRouter, tmp_path: Path) -> None:
     openrouter.answer_error(503, "provider overloaded")
 

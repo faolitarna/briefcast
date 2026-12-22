@@ -18,14 +18,9 @@ logger = logging.getLogger(__name__)
 _MODEL = "microsoft/mai-voice-2.1-flash"
 # List price on the model page, 2026-12-22. OpenRouter returns no cost with the audio.
 _USD_PER_1K_CHARS = 0.015
-# The owner chose Grant in a listening test (issue #5).
-_VOICES = {
-    "EN": "en-US-Grant:MAI-Voice-2.1-Flash",
-    "PL": "pl-PL-Grant:MAI-Voice-2.1-Flash",
-    "DE": "de-DE-Grant:MAI-Voice-2.1-Flash",
-}
-# The voice is part of the cache file name, so that audio from another voice is not reused.
-_CACHE_SUFFIX = ".grant.mp3"
+# The owner chose Grant in a listening test (issue #5). The model page lists the voices.
+_VOICE_NAME = "Grant"
+_LOCALES = {"EN": "en-US", "PL": "pl-PL", "DE": "de-DE"}
 _TIMEOUT_SECONDS = 90
 
 # ---------------------------------------------------------------------------
@@ -60,12 +55,13 @@ def synthesise_audio(
         TTSFailed: All attempts for a segment failed.
         RequestRejected: OpenRouter refused the request, for example a wrong key or no credits.
     """
-    voice = _VOICES[lang]
+    voice = f"{_LOCALES[lang]}-{_VOICE_NAME}:MAI-Voice-2.1-Flash"
     audio_paths: list[Path] = []
     new_chars = 0
 
     for i, segment in enumerate(segments):
-        audio_path = work_dir / f"{segment.cache_name}{_CACHE_SUFFIX}"
+        # The voice is part of the file name, so that audio from another voice is not reused.
+        audio_path = work_dir / f"{segment.cache_name}.{_VOICE_NAME.lower()}.mp3"
         if audio_path.exists():
             logger.debug("TTS cache hit: %s", audio_path.name)
         else:

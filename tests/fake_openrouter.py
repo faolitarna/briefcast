@@ -1,10 +1,22 @@
 """A stand-in for the OpenRouter server, used by the `openrouter` fixture."""
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, override
 
 import httpx
+
+
+class _BodyStream(httpx.SyncByteStream):
+    """A body that arrives after the headers, as from a real server."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    @override
+    def __iter__(self) -> Iterator[bytes]:
+        yield self._body
 
 
 @dataclass
@@ -54,5 +66,6 @@ class FakeOpenRouter:
             raise answer
         status, body = answer
         if isinstance(body, bytes):
-            return httpx.Response(status, content=body, headers={"content-type": "audio/mpeg"}, request=request)
+            headers = {"content-type": "audio/mpeg"}
+            return httpx.Response(status, stream=_BodyStream(body), headers=headers, request=request)
         return httpx.Response(status, json=body, request=request)
