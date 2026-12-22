@@ -6,6 +6,7 @@ No real API calls are made: tests mock call_llm, or run the SDK against a fake s
 import json
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -26,7 +27,8 @@ _VALID_CHAPTER = {
 @pytest.fixture(autouse=True)
 def retry_sleep() -> Generator[MagicMock]:
     """No real waits between attempts."""
-    with patch("briefcast.retry.time.sleep") as mock_sleep:
+    mock_sleep = MagicMock()
+    with patch("briefcast.retry.time.sleep", mock_sleep):
         yield mock_sleep
 
 
@@ -42,7 +44,7 @@ _VALID_LLM_RESULT = LLMResult(
 )
 
 
-def _make_llm_result(chapters: list[dict]) -> LLMResult:
+def _make_llm_result(chapters: list[dict[str, Any]]) -> LLMResult:
     return LLMResult(
         content=json.dumps(
             {
@@ -60,7 +62,9 @@ def _make_llm_result(chapters: list[dict]) -> LLMResult:
 # ---------------------------------------------------------------------------
 
 
-def _make_cache(chapters: list[dict], overview: str = "Overview.", closing: str = "Closing.") -> dict:
+def _make_cache(
+    chapters: list[dict[str, Any]], overview: str = "Overview.", closing: str = "Closing."
+) -> dict[str, Any]:
     return {"overview": overview, "closing": closing, "chapters": chapters}
 
 

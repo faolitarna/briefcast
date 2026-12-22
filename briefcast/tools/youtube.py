@@ -3,6 +3,7 @@ import re
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import yt_dlp
 
@@ -50,8 +51,8 @@ def _format_bytes(n: float) -> str:
 
 def _make_progress_hook(
     on_progress: Callable[[float, str, str], None] | None,
-) -> Callable[[dict], None]:
-    def hook(d: dict) -> None:
+) -> Callable[[dict[str, Any]], None]:
+    def hook(d: dict[str, Any]) -> None:
         if d["status"] != "downloading":
             return
         downloaded = d.get("downloaded_bytes") or 0
@@ -86,8 +87,10 @@ def _trim_local(src: Path, duration_s: int) -> Path:
     dest = src.with_stem(src.stem + f".trim{duration_s}")
     if dest.exists():
         return dest
-    subprocess.run(
-        ["ffmpeg", "-i", str(src), "-t", str(duration_s), "-c", "copy", str(dest), "-y"],
+    # S603: safe, because no shell runs, so a video title in a path cannot act as a command.
+    # S607: the install location of ffmpeg differs between computers, so PATH must find it.
+    subprocess.run(  # noqa: S603
+        ["ffmpeg", "-i", str(src), "-t", str(duration_s), "-c", "copy", str(dest), "-y"],  # noqa: S607
         check=True,
         capture_output=True,
     )
@@ -131,7 +134,7 @@ def download_audio(
         cached = _find_cached(work_dir, title)
         if not cached:
 
-            def _do_download() -> dict | None:
+            def _do_download() -> dict[str, Any] | None:
                 try:
                     return ydl.extract_info(url, download=True)
                 except yt_dlp.utils.DownloadError as e:

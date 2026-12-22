@@ -45,12 +45,13 @@ def openrouter_client(
         RequestRejected: For a failure that a second try cannot fix, such as 401 or 402.
     """
     timeout_error = timeout_error or retryable_error
-    api_key = os.environ.get("OPENROUTER_API_KEY")
+    api_key = os.environ.get("OPENROUTER_API_KEY", "")
     if not api_key:
         raise RequestRejected("OPENROUTER_API_KEY is not set")
 
     try:
-        with OpenRouter(api_key=api_key, retry_config=_NO_SDK_RETRIES, timeout_ms=timeout_seconds * 1000) as client:
+        client = OpenRouter(api_key=api_key, retry_config=_NO_SDK_RETRIES, timeout_ms=timeout_seconds * 1000)
+        with client:
             yield client
     except errors.OpenRouterError as err:
         message = f"OpenRouter answered {err.status_code}: {err.message}"

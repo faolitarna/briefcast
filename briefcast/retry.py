@@ -1,40 +1,29 @@
 import time
 from collections.abc import Callable, Sequence
-from typing import TypeVar
-
-T = TypeVar("T")
 
 # 5 + 15 + 30 = 50s total backoff; stays well under the 2-min budget from spec.
 _DEFAULT_WAITS = (5, 15, 30)
 
 
-def retry_call(
+def retry_call[T](
     fn: Callable[[], T],
     retryable_exc: tuple[type[Exception], ...],
     *,
-    waits: Sequence[int] | None = None,
+    waits: Sequence[int] = _DEFAULT_WAITS,
     on_retry: Callable[[int, int, Exception], None] | None = None,
 ) -> T:
     """Call fn() once immediately, then retry on retryable_exc after each wait in waits.
 
+    on_retry receives the number of the next attempt, the wait before it, and the error.
     Non-retryable exceptions propagate immediately without retrying.
     """
-    if waits is None:
-        waits = _DEFAULT_WAITS
-
-    last_error: Exception | None = None
-
-    # Prepend 0 so first attempt runs without delay; subsequent attempts sleep.
-    for attempt, wait in enumerate([0, *waits], start=1):
-        if wait:
-            if on_retry and last_error:
-                on_retry(attempt, wait, last_error)
-            time.sleep(wait)
+    for next_attempt, wait in enumerate(waits, start=2):
         try:
             return fn()
-        except retryable_exc as e:
-            last_error = e
+        except retryable_exc as err:
+            if on_retry:
+                on_retry(next_attempt, wait, err)
+            time.sleep(wait)
 
-    if last_error is None:
-        raise RuntimeError("retry_call: no attempts were made")
-    raise last_error
+    # No wait is left, so an error of this last attempt goes to the caller.
+    return fn()

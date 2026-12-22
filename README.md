@@ -128,18 +128,22 @@ LOG_LEVEL=DEBUG uv run briefcast "https://www.youtube.com/watch?v=abc123"
 
 ```bash
 uv sync
+uv run prek install
 ```
+
+Run `uv run prek install` once in each new clone. The checks then run before each commit, and `uv audit` runs before each push.
 
 Includes dev dependencies (`pytest`, linters). Omit `--no-dev` to get them.
 
 ### Tests and Linting
 
 ```bash
+./run-code-checks                                  # all checks: format, lint, complexity, types, tests
 uv run pytest                                      # all tests
 uv run pytest tests/test_highlight_extractor.py -x  # single file, stop on first failure
 uv run ruff check briefcast/ tests/                 # lint
 uv run ruff format briefcast/ tests/                # format
-uv run mypy briefcast/                              # type check
+uv run ty check                                     # type check
 ```
 
 ### Agent Skills

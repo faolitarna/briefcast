@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from typing import Any
 
 
 @dataclass
@@ -13,7 +14,7 @@ class LLMResult:
 class TranscriptionResult:
     """Result of transcription: transcript data and the cost that OpenRouter reports."""
 
-    data: dict
+    data: dict[str, Any]
     cost: float
 
 
@@ -40,7 +41,7 @@ class Chapter:
     reasoning: str
 
     @classmethod
-    def from_dict(cls, data: dict) -> "Chapter":
+    def from_dict(cls, data: dict[str, Any]) -> "Chapter":
         return cls(
             title=data["title"],
             script=data["script"],
@@ -48,7 +49,7 @@ class Chapter:
             reasoning=data["reasoning"],
         )
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "title": self.title,
             "script": self.script,
@@ -67,14 +68,14 @@ class ExtractionResult:
     llm_cost: float = field(default=0.0, repr=False)
 
     @classmethod
-    def from_dict(cls, data: dict) -> "ExtractionResult":
+    def from_dict(cls, data: dict[str, Any]) -> "ExtractionResult":
         return cls(
             overview=data["overview"],
             closing=data["closing"],
             chapters=[Chapter.from_dict(c) for c in data["chapters"]],
         )
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return {
             "overview": self.overview,
             "closing": self.closing,

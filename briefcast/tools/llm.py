@@ -1,6 +1,6 @@
 import logging
 import os
-from typing import Literal
+from typing import Any, Literal
 
 from openrouter.components import (
     ChatFormatJSONSchemaConfig,
@@ -32,7 +32,7 @@ _TIMEOUT_SECONDS = 180
 # ---------------------------------------------------------------------------
 
 
-def call_llm(prompt: str, response_schema: dict) -> LLMResult:
+def call_llm(prompt: str, response_schema: dict[str, Any]) -> LLMResult:
     """Call the LLM once through OpenRouter. The caller makes the retries.
 
     Args:

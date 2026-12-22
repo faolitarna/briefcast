@@ -174,7 +174,7 @@ def test_synthesise_audio_allows_spoken_chars_exactly_2500(tmp_path: Path) -> No
 def test_synthesise_audio_excludes_ssml_tags_from_char_count(tmp_path: Path) -> None:
     """SSML tags are not counted toward the 2500 char limit."""
     # 2500 spoken chars + SSML break tag = over 2500 total but under 2500 spoken
-    segment = _make_segment(text='x' * 2500 + '<break time="1.5s"/>')
+    segment = _make_segment(text="x" * 2500 + '<break time="1.5s"/>')
     client = _make_client()
 
     paths = _call_synthesise(client, tmp_path, segments=[segment])

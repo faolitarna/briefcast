@@ -43,9 +43,7 @@ def _build_filter(num_inputs: int) -> str:
     for i in range(num_inputs - 1):
         # asetpts=PTS-STARTPTS resets timestamps after atrim; without it, concat produces gaps.
         filter_parts.append(
-            f"anullsrc=r={_SAMPLE_RATE}:cl=stereo,"
-            f"atrim=duration={_SILENCE_DURATION_SECS},"
-            f"asetpts=PTS-STARTPTS[sil{i}]"
+            f"anullsrc=r={_SAMPLE_RATE}:cl=stereo,atrim=duration={_SILENCE_DURATION_SECS},asetpts=PTS-STARTPTS[sil{i}]"
         )
 
     concat_inputs = ""
@@ -68,7 +66,8 @@ def _run_ffmpeg(args: list[str], error_cls: type[BriefcastError]) -> None:
     logger.debug("ffmpeg command: %s", " ".join(cmd))
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)
+        # S603: safe, because no shell runs, so a video title in a path cannot act as a command.
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)  # noqa: S603
     except subprocess.TimeoutExpired as e:
         raise error_cls(f"ffmpeg timed out after {_FFMPEG_TIMEOUT_SECS}s") from e
     if result.returncode != 0:
