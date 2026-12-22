@@ -16,8 +16,11 @@ from briefcast.errors import BriefcastError, RequestRejected
 # retry_call makes the retries, so each one is logged and the attempts do not multiply.
 _NO_SDK_RETRIES = RetryConfig("none", BackoffStrategy(0, 0, 1, 0), False)
 
-# The client errors that can succeed on a second try: request timeout and rate limit.
-_RETRYABLE_CLIENT_ERRORS = frozenset({408, 429})
+# Request timeout, gateway timeout, and the timeout of the edge network in front of OpenRouter.
+_TIMEOUT_STATUSES = frozenset({408, 504, 524})
+
+# Besides 408, the only client error that can succeed on a second try.
+_RATE_LIMIT_STATUS = 429
 
 # ---------------------------------------------------------------------------
 # Public API
@@ -25,16 +28,22 @@ _RETRYABLE_CLIENT_ERRORS = frozenset({408, 429})
 
 
 @contextmanager
-def openrouter_client(retryable_error: type[BriefcastError], timeout_seconds: int) -> Generator[OpenRouter]:
+def openrouter_client(
+    retryable_error: type[BriefcastError],
+    timeout_seconds: int,
+    timeout_error: type[BriefcastError] | None = None,
+) -> Generator[OpenRouter]:
     """Yield an OpenRouter client, and turn the errors of its calls into briefcast errors.
 
     Args:
         retryable_error: Raised for a failure that can succeed on a second try.
         timeout_seconds: Longest wait for the server on each request.
+        timeout_error: Raised for a timeout, if the caller must not retry it. Default: retryable_error.
 
     Raises:
         RequestRejected: For a failure that a second try cannot fix, such as 401 or 402.
     """
+    timeout_error = timeout_error or retryable_error
     api_key = os.environ.get("OPENROUTER_API_KEY")
     if not api_key:
         raise RequestRejected("OPENROUTER_API_KEY is not set")
@@ -44,11 +53,13 @@ def openrouter_client(retryable_error: type[BriefcastError], timeout_seconds: in
             yield client
     except errors.OpenRouterError as err:
         message = f"OpenRouter answered {err.status_code}: {err.message}"
+        if err.status_code in _TIMEOUT_STATUSES:
+            raise timeout_error(message) from err
         is_client_error = 400 <= err.status_code < 500
-        if is_client_error and err.status_code not in _RETRYABLE_CLIENT_ERRORS:
+        if is_client_error and err.status_code != _RATE_LIMIT_STATUS:
             raise RequestRejected(message) from err
         raise retryable_error(message) from err
     except httpx.TimeoutException as err:
-        raise retryable_error(f"OpenRouter did not answer within {timeout_seconds} s") from err
+        raise timeout_error(f"OpenRouter did not answer within {timeout_seconds} s") from err
     except (httpx.RequestError, errors.NoResponseError) as err:
         raise retryable_error(f"No usable answer from OpenRouter: {err}") from err

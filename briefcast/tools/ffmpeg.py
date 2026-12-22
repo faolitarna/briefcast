@@ -2,7 +2,7 @@ import logging
 import subprocess
 from pathlib import Path
 
-from briefcast.errors import AssembleFailed
+from briefcast.errors import AssembleFailed, BriefcastError, CompressFailed
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +15,10 @@ _SAMPLE_RATE = 44100
 _CODEC = "aac"
 _BITRATE = "128k"
 _FFMPEG_TIMEOUT_SECS = 300
+
+# Whisper works on 16 kHz mono audio, so a higher quality only makes the upload larger.
+_SPEECH_SAMPLE_RATE = 16000
+_SPEECH_BITRATE = "48k"
 
 # I=-16: target integrated loudness (-16 LUFS, iPhone-native spec)
 # TP=-1.5: true peak ceiling (prevents clipping on lossy codecs like AAC)
@@ -58,6 +62,21 @@ def _build_filter(num_inputs: int) -> str:
     return ";".join(filter_parts)
 
 
+def _run_ffmpeg(args: list[str], error_cls: type[BriefcastError]) -> None:
+    """Run ffmpeg with args. Raise error_cls if it fails or takes too long."""
+    cmd = ["ffmpeg", "-y", *args]
+    logger.debug("ffmpeg command: %s", " ".join(cmd))
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)
+    except subprocess.TimeoutExpired as e:
+        raise error_cls(f"ffmpeg timed out after {_FFMPEG_TIMEOUT_SECS}s") from e
+    if result.returncode != 0:
+        raise error_cls(f"ffmpeg exited {result.returncode}: {result.stderr[-500:]}")
+
+    logger.debug("ffmpeg completed successfully")
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -73,9 +92,7 @@ def concat_to_m4a(audio_paths: list[Path], output_path: Path) -> Path:
 
     input_flags = [flag for p in audio_paths for flag in ("-i", str(p))]
 
-    cmd = [
-        "ffmpeg",
-        "-y",
+    args = [
         *input_flags,
         "-filter_complex",
         _build_filter(len(audio_paths)),
@@ -89,15 +106,22 @@ def concat_to_m4a(audio_paths: list[Path], output_path: Path) -> Path:
         str(_SAMPLE_RATE),
         str(output_path),
     ]
-
-    logger.debug("ffmpeg command: %s", " ".join(cmd))
-
-    try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)
-    except subprocess.TimeoutExpired as e:
-        raise AssembleFailed(f"ffmpeg timed out after {_FFMPEG_TIMEOUT_SECS}s") from e
-    if result.returncode != 0:
-        raise AssembleFailed(f"ffmpeg exited {result.returncode}: {result.stderr[-500:]}")
-
-    logger.debug("ffmpeg completed successfully")
+    _run_ffmpeg(args, AssembleFailed)
     return output_path
+
+
+def compress_speech(source_path: Path, output_path: Path) -> None:
+    """Write a small mono MP3 copy of source_path, for upload to a transcription service."""
+    args = [
+        "-i",
+        str(source_path),
+        "-vn",
+        "-ac",
+        "1",
+        "-ar",
+        str(_SPEECH_SAMPLE_RATE),
+        "-b:a",
+        _SPEECH_BITRATE,
+        str(output_path),
+    ]
+    _run_ffmpeg(args, CompressFailed)

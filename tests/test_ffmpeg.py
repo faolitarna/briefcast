@@ -187,3 +187,36 @@ def test_concat_to_m4a_raises_when_no_audio_paths(tmp_path: Path) -> None:
             concat_to_m4a([], tmp_path / "output.m4a")
 
     mock_run.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# compress_speech()
+# ---------------------------------------------------------------------------
+
+
+def test_compress_speech_makes_a_mono_16_khz_48_kbit_mp3(tmp_path: Path) -> None:
+    from briefcast.tools.ffmpeg import compress_speech
+
+    source, target = tmp_path / "podcast.webm", tmp_path / "speech.mp3"
+
+    with patch(PATCH_SUBPROCESS, return_value=_fake_success()) as mock_run:
+        compress_speech(source, target)
+
+    cmd = mock_run.call_args.args[0]
+    assert cmd[cmd.index("-i") + 1] == str(source)
+    assert cmd[cmd.index("-ac") + 1] == "1"
+    assert cmd[cmd.index("-ar") + 1] == "16000"
+    assert cmd[cmd.index("-b:a") + 1] == "48k"
+    assert cmd[-1] == str(target)
+
+
+def test_compress_speech_raises_compress_failed_with_the_ffmpeg_error(tmp_path: Path) -> None:
+    from briefcast.errors import CompressFailed
+    from briefcast.tools.ffmpeg import compress_speech
+
+    failed = _fake_success(returncode=1)
+    failed.stderr = "invalid data"
+
+    with patch(PATCH_SUBPROCESS, return_value=failed):
+        with pytest.raises(CompressFailed, match="invalid data"):
+            compress_speech(tmp_path / "podcast.webm", tmp_path / "speech.mp3")

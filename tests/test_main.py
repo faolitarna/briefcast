@@ -11,8 +11,11 @@ import runpy
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from briefcast.errors import (
     AssembleFailed,
+    CompressFailed,
     DownloadFailed,
     InvalidURL,
     LLMFailed,
@@ -20,6 +23,7 @@ from briefcast.errors import (
     QuotaExceeded,
     RequestRejected,
     TranscriptionFailed,
+    TranscriptionTimedOut,
     TTSFailed,
 )
 from briefcast.models import Chapter, ExtractionResult, TranscriptionResult
@@ -73,7 +77,6 @@ def _run_main(
     transcript_stub = {
         "text": "some transcript text",
         "language_code": transcript_language_code,
-        "words": [],
     }
 
     _default_result = ExtractionResult(
@@ -337,31 +340,41 @@ def test_lang_pl_cache_path_contains_chapters_pl() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Input language validation + ISO 639-2 normalisation
+# Input language validation + normalisation
 # ---------------------------------------------------------------------------
 
 
-def test_scribe_three_letter_pol_accepted() -> None:
-    """ElevenLabs Scribe returns 'pol' (ISO 639-2) — must be accepted as PL."""
-    _, code = _run_main(
-        argv=["https://youtu.be/abc"],
-        transcript_language_code="pol",
-    )
-    assert code is None or code == 0
-
-
-def test_scribe_three_letter_pol_passes_polish_to_extract() -> None:
-    """'pol' from Scribe normalised to PL → extract() receives output_language='Polish' (default follows input)."""
+@pytest.mark.parametrize(
+    ("transcript_language", "output_language"),
+    [
+        ("pl", "Polish"),
+        ("Polish", "Polish"),
+        ("pol", "Polish"),
+        ("en", "English"),
+        ("English", "English"),
+        ("eng", "English"),
+        ("de", "German"),
+        ("German", "German"),
+        ("deu", "German"),
+    ],
+)
+def test_each_language_form_sets_the_output_language(transcript_language: str, output_language: str) -> None:
+    """OpenRouter providers return "pl" or "Polish". Old Scribe transcripts in the cache contain "pol"."""
     mock_extract_highlights = MagicMock(
         return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()])
     )
     _run_main(
         argv=["https://youtu.be/abc"],
         mock_extract_highlights=mock_extract_highlights,
-        transcript_language_code="pol",
+        transcript_language_code=transcript_language,
     )
     _, call_kwargs = mock_extract_highlights.call_args
-    assert call_kwargs.get("output_language") == "Polish"
+    assert call_kwargs.get("output_language") == output_language
+
+
+def test_word_count_comes_from_the_transcript_text() -> None:
+    lines, _ = _run_main(argv=["https://youtu.be/abc"])
+    assert any("words: 3" in line for line in lines)
 
 
 def test_unsupported_input_language_exits_1() -> None:
@@ -441,23 +454,23 @@ def test_quota_exceeded_prints_error_and_exits_1() -> None:
     assert any("Quota" in line or "quota" in line for line in lines)
 
 
-def test_transcription_failed_prints_error_and_exits_1() -> None:
+@pytest.mark.parametrize("error_cls", [CompressFailed, TranscriptionFailed, RequestRejected])
+def test_transcription_error_prints_the_reason_and_exits_1(error_cls: type[Exception]) -> None:
     lines, code = _run_main(
         argv=["https://youtu.be/abc"],
-        mock_transcribe=MagicMock(side_effect=TranscriptionFailed("scribe v2 timeout")),
+        mock_transcribe=MagicMock(side_effect=error_cls("the reason")),
     )
     assert code == 1
-    assert any("Transcription failed" in line for line in lines)
+    assert "Transcription failed: the reason" in lines
 
 
-def test_transcription_quota_exceeded_prints_error_and_exits_1() -> None:
-    """QuotaExceeded raised during transcription (not TTS check) — must be caught."""
+def test_transcription_timeout_says_the_podcast_may_be_too_long() -> None:
     lines, code = _run_main(
         argv=["https://youtu.be/abc"],
-        mock_transcribe=MagicMock(side_effect=QuotaExceeded("quota exhausted")),
+        mock_transcribe=MagicMock(side_effect=TranscriptionTimedOut("OpenRouter answered 524: timeout")),
     )
     assert code == 1
-    assert any("Quota" in line or "quota" in line for line in lines)
+    assert any("too long" in line and "524" in line for line in lines)
 
 
 def test_quota_check_not_called_when_extraction_fails() -> None:
