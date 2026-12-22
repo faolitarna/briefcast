@@ -63,7 +63,7 @@ def _parse_extraction_response(raw: str) -> ExtractionResult:
     chapters_data = data["chapters"]
 
     if not chapters_data:
-        raise NoHighlightsFound("No actionable insights found")
+        raise NoHighlightsFound("The podcast has no clear main idea")
 
     if len(chapters_data) > _MAX_CHAPTERS:
         raise LLMFailed(f"LLM returned {len(chapters_data)} chapters, max is {_MAX_CHAPTERS}")

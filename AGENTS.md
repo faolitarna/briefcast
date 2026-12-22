@@ -1,6 +1,6 @@
 # Briefcast
 
-Audio highlight reel generator from YouTube podcasts. See `specs/briefcast-project-spec.md` for full requirements.
+Turns long podcasts into short audio summaries. The input is an audio file or a YouTube URL. See `specs/briefcast-project-spec.md` for full requirements and `docs/setup-and-usage.md` for setup, options and errors.
 
 ## Tech stack
 
@@ -19,7 +19,7 @@ Python 3.13+, OpenRouter SDK (transcription + LLM + TTS), yt-dlp, ffmpeg
 briefcast/          # Application package (entry point: cli.py, run via __main__.py)
 tests/              # pytest tests — mock all external APIs
 specs/              # Project specifications
-output/             # Generated audio files (gitignored)
+tmp/                # Saved results and generated audio files (gitignored)
 ```
 
 ## Project rules
@@ -38,7 +38,6 @@ output/             # Generated audio files (gitignored)
 - `briefcast/tools/openrouter.py` holds the shared OpenRouter client and its error handling
 - No text-to-speech calls outside `briefcast/tools/tts.py`
 - No ffmpeg calls outside `briefcast/tools/ffmpeg.py`
-- Node functions accept state, return dict updates — keep them thin
 
 ### Caching
 All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) cache to `./tmp/`. Reuse on re-run. Never skip cache in production paths.

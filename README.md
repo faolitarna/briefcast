@@ -1,149 +1,72 @@
 # Briefcast
 
-Generates short audio highlight reels from YouTube podcasts. Given a URL, produces a structured `.m4a` clip of actionable insights — optionally translated to a different language than the source.
+Briefcast turns a long podcast into a short audio summary. It accepts podcasts
+in English, Polish and German, and it can speak the summary in any of the
+three.
 
-## How It Works
+## Example
 
-1. **Download** — fetches audio from YouTube via yt-dlp
-2. **Transcribe** — converts audio to text using Whisper large-v3-turbo via OpenRouter (language auto-detected)
-3. **Extract** — LLM identifies actionable insights grounded in transcript quotes, structures them as an overview, up to 5 titled chapters, and a closing. Translates inline if output language differs from source
-4. **Synthesise** — MAI-Voice-2.1-Flash via OpenRouter turns each section into speech
-5. **Assemble** — ffmpeg concatenates sections with silence gaps, normalises loudness, encodes to AAC
+| | Podcast, in English | Summary, in Polish |
+|---|---:|---:|
+| Length | 30 min 10 s | 2 min 53 s |
 
-## Architecture
+The source is [How Machine Learning Helps Build Moon Maps](https://www.nasa.gov/podcasts/curious-universe/how-machine-learning-helps-build-moon-maps/),
+an episode of NASA's Curious Universe. AI made the summary, and NASA did not
+review it. The summary has an overview, five chapters and a closing. These are
+the chapter titles, translated into English:
+
+1. Data and the time to prepare it
+2. How a foundation model works
+3. Craters and traces of volcanism
+4. The search for ice on the Moon
+5. Open access to the models
+
+## Models and cost
+
+| Step | Model | Cost of the example | Reason for the choice |
+|---|---|---:|---|
+| Transcription | Whisper large-v3-turbo | $0.02 | Low price |
+| Summary | Claude Sonnet 5.6 | $0.05 | Kept useful advice that a cheaper model left out |
+| Speech | MAI-Voice-2.1-Flash | $0.03 | Low price, and one voice for all three languages |
+
+The example cost about $0.10 in total and took 46 seconds. All models run
+through [OpenRouter](https://openrouter.ai), so Briefcast needs one API key.
+
+The cheaper model was Claude Haiku 5.5. In a small test with three podcasts, it
+found 2.8 chapters on average, and Sonnet found 4.5.
+
+## Method
 
 ```mermaid
 flowchart TD
-    IN(["YouTube URL + --lang"])
-
-    DL["yt-dlp\ndownload audio"]
-    TR["Whisper via OpenRouter\ntranscribe"]
-    EX["LLM via OpenRouter\nextract highlights"]
-    TTS["MAI-Voice via OpenRouter\nsynthesise speech"]
-    ASM["ffmpeg\nassemble .m4a"]
-
-    OUT(["output.m4a"])
-
-    IN --> DL
-    DL -->|.webm| TR
-    TR -->|transcript JSON| EX
-    EX -->|chapter scripts| TTS
-    TTS -->|.mp3 per section| ASM
-    ASM --> OUT
+    I["<b>Podcast</b><br>audio file"] --> T["<b>Transcription</b><br>Whisper"]
+    T --> S["<b>Summary</b><br>Claude selects quotes and<br>writes up to 5 chapters"]
+    S --> V["<b>Speech</b><br>MAI-Voice"]
+    V --> A["<b>Assembly</b><br>ffmpeg adds pauses and<br>sets an even loudness"]
+    A --> O["<b>Audio summary</b><br>.m4a file"]
 ```
 
-| Component | Technology |
-|-----------|-----------|
-| Audio download | [yt-dlp](https://github.com/yt-dlp/yt-dlp) |
-| Transcription | Whisper via [OpenRouter](https://openrouter.ai) (`openai/whisper-large-v3-turbo`) |
-| Highlight extraction | LLM via [OpenRouter](https://openrouter.ai) (default: `anthropic/claude-sonnet-5.6`) |
-| TTS synthesis | MAI-Voice-2.1-Flash via [OpenRouter](https://openrouter.ai) (`microsoft/mai-voice-2.1-flash`, voice Grant) |
-| Audio assembly | ffmpeg |
-| Orchestration | Plain Python (no framework) |
+The summary step also translates. Briefcast saves the result of each step, so a
+second run does not pay for the same work again.
+
+## Limits
+
+- Transcription sends the podcast in one request. The limit is roughly 75
+  minutes, estimated from one test.
+- The code checks the structure and length of a summary. It does not check
+  that the quotes are in the transcript.
+- Full summaries were tested in Polish only. English and German speech was
+  tested with single sentences.
+
+## Work with AI
+
+AI agents wrote most of the code. I chose the scope, the models and the voice,
+and approved the changes. The
+[closed issues](https://github.com/faolitarna/briefcast/issues?q=is%3Aissue+is%3Aclosed)
+show the recent decisions.
 
 ## Setup
 
-### Prerequisites
-
-- Python 3.13+
-- [uv](https://docs.astral.sh/uv/)
-- [ffmpeg](https://ffmpeg.org/download.html)
-
-### Environment Variables
-
-Copy `.env.template` to `.env` and fill in your keys:
-
-```bash
-cp .env.template .env
-```
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for transcription, highlight extraction and speech. |
-| `LLM_MODEL` | No | OpenRouter model ID for highlight extraction. Default: `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
-| `LOG_LEVEL` | No | Log verbosity: `DEBUG`, `INFO` (default), `WARNING`, `ERROR`. |
-
-### Install and Run
-
-```bash
-uv sync --no-dev
-uv run briefcast <youtube-url> [--lang EN|PL|DE] [--trim SECONDS]
-```
-
-`uv sync` creates a virtualenv in `.venv/`, installs dependencies, and registers the `briefcast` CLI entry point. `uv run` uses `.venv/` automatically — no manual activation needed.
-
-Re-run `uv sync` after cloning, after `pyproject.toml` changes, or after switching Python versions.
-
-### Language Support
-
-- **Input**: English, Polish, German — auto-detected from audio
-- **Output**: `--lang EN` (default: matches input), `--lang PL`, `--lang DE`
-- Cross-language supported: e.g. English podcast → Polish highlights
-
-### Examples
-
-```bash
-# English podcast → English highlights (default)
-uv run briefcast "https://www.youtube.com/watch?v=abc123"
-
-# English podcast → Polish highlights
-uv run briefcast "https://www.youtube.com/watch?v=abc123" --lang PL
-
-# Trim input audio to first 2 minutes (useful for testing)
-uv run briefcast "https://www.youtube.com/watch?v=abc123" --trim 120
-
-# Verbose logging — shows cache hits, retry waits, per-chapter TTS detail
-LOG_LEVEL=DEBUG uv run briefcast "https://www.youtube.com/watch?v=abc123"
-```
-
-## Output Format
-
-- Container: `.m4a` (MPEG-4 audio)
-- Codec: AAC-LC, 128 kbps, 44.1 kHz
-- Loudness: normalised to −16 LUFS
-- Structure: overview → up to 5 titled chapters → closing, 1.5s silence between sections
-
-## Troubleshooting
-
-| Error | Cause | Fix |
-|-------|-------|-----|
-| `Invalid URL` | Non-YouTube URL | Provide a `youtube.com` or `youtu.be` URL |
-| `Download failed` | yt-dlp network error | Check connection; retries automatically |
-| `Transcription failed`, `Extraction failed` or `TTS failed`, with `OpenRouter answered 401` | Wrong OpenRouter key | Check `OPENROUTER_API_KEY` |
-| `Transcription failed`, `Extraction failed` or `TTS failed`, with `OpenRouter answered 402` | No OpenRouter credits left | Add credits at openrouter.ai |
-| `Transcription timed out` | The podcast may be too long: the limit is roughly 75 minutes, estimated from one test | Use a shorter podcast, or `--trim` |
-| `TTS failed`, with another error | Temporary OpenRouter error | Retries automatically; check the OpenRouter status if it persists |
-| `Assembly failed` | ffmpeg encoding error | Verify ffmpeg is installed and up to date |
-| `Unsupported input language` | Podcast not in EN/PL/DE | Only English, Polish, German supported |
-
-## Development
-
-### Dev Install
-
-```bash
-uv sync
-uv run prek install
-```
-
-Includes dev dependencies (`pytest`, linters). Omit `--no-dev` to get them.
-
-Run `uv run prek install` once in each new clone. The checks then run before each commit, and `uv audit` runs before each push.
-
-### Tests and Linting
-
-```bash
-./run-code-checks                                  # all checks: format, lint, complexity, types, tests
-uv run pytest                                      # all tests
-uv run pytest tests/test_highlight_extractor.py -x  # single file, stop on first failure
-uv run ruff check briefcast/ tests/                 # lint
-uv run ruff format briefcast/ tests/                # format
-uv run ty check                                     # type check
-```
-
-### Agent Skills
-
-Agentic coding skills (ElevenLabs, etc.) tracked in `skills-lock.json` but not committed. Reinstall after cloning:
-
-```bash
-npx skills add elevenlabs/skills
-```
+Ask your AI agent to read [`AGENTS.md`](AGENTS.md) and set up the project. To
+do it yourself, follow [Setup and usage](docs/setup-and-usage.md). The code has
+an [MIT licence](LICENSE).
