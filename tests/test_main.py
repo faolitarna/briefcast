@@ -6,7 +6,6 @@ All external calls are patched. Log output captured via _LogCapture handler.
 
 import hashlib
 import logging
-import os
 import runpy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,13 +21,12 @@ from briefcast.errors import (
     InvalidURL,
     LLMFailed,
     NoHighlightsFound,
-    QuotaExceeded,
     RequestRejected,
     TranscriptionFailed,
     TranscriptionTimedOut,
     TTSFailed,
 )
-from briefcast.models import Chapter, ExtractionResult, TranscriptionResult
+from briefcast.models import AudioSegment, Chapter, ExtractionResult, SpeechResult, TranscriptionResult
 
 # ---------------------------------------------------------------------------
 # Log capture helper
@@ -71,6 +69,10 @@ def _extract_returning_one_chapter() -> MagicMock:
     return MagicMock(return_value=ExtractionResult(overview="o", closing="c", chapters=[_make_chapter()]))
 
 
+def _synthesise_returning_cost(cost: float) -> MagicMock:
+    return MagicMock(return_value=SpeechResult(audio_paths=[Path("overview.mp3"), Path("closing.mp3")], cost=cost))
+
+
 @dataclass(frozen=True)
 class _StepMocks:
     """Replaces each pipeline step that briefcast.cli imports. A default mock makes its step succeed."""
@@ -78,10 +80,7 @@ class _StepMocks:
     download_audio: MagicMock = field(default_factory=lambda: MagicMock(return_value=Path("audio.webm")))
     transcribe_audio: MagicMock = field(default_factory=lambda: _transcribe_returning("en"))
     extract_highlights: MagicMock = field(default_factory=_extract_returning_one_chapter)
-    check_quota: MagicMock = field(default_factory=MagicMock)
-    synthesise_audio: MagicMock = field(
-        default_factory=lambda: MagicMock(return_value=[Path("overview.mp3"), Path("ch_0.mp3"), Path("closing.mp3")])
-    )
+    synthesise_audio: MagicMock = field(default_factory=lambda: _synthesise_returning_cost(0.0))
     concat_to_m4a: MagicMock = field(default_factory=lambda: MagicMock(return_value=Path("output.m4a")))
 
 
@@ -218,9 +217,9 @@ def test_llm_failed_exits_1() -> None:
 def test_tts_failed_prints_reason() -> None:
     lines, _ = _run_main(
         ["https://youtu.be/abc"],
-        _StepMocks(synthesise_audio=MagicMock(side_effect=TTSFailed("ElevenLabs 500"))),
+        _StepMocks(synthesise_audio=MagicMock(side_effect=TTSFailed("OpenRouter answered 503"))),
     )
-    assert any("TTS failed: ElevenLabs 500" in line for line in lines)
+    assert any("TTS failed: OpenRouter answered 503" in line for line in lines)
 
 
 def test_tts_failed_exits_1() -> None:
@@ -302,7 +301,7 @@ def test_lang_de_passes_german_to_extract() -> None:
 
 def test_lang_pl_passes_lang_to_synthesise_audio() -> None:
     """--lang PL → synthesise_audio() receives lang='PL'."""
-    mock_synthesise = MagicMock(return_value=[Path("overview.mp3"), Path("ch_0.mp3"), Path("closing.mp3")])
+    mock_synthesise = _synthesise_returning_cost(0.0)
     _run_main(["https://youtu.be/abc", "--lang", "PL"], _StepMocks(synthesise_audio=mock_synthesise))
     _, call_kwargs = mock_synthesise.call_args
     assert call_kwargs.get("lang") == "PL"
@@ -408,7 +407,7 @@ def test_request_rejected_logs_the_reason_and_exits_1() -> None:
 
 
 # ---------------------------------------------------------------------------
-# InvalidURL / DownloadFailed / QuotaExceeded error handling
+# InvalidURL / DownloadFailed error handling
 # ---------------------------------------------------------------------------
 
 
@@ -430,15 +429,6 @@ def test_download_failed_prints_error_and_exits_1() -> None:
     assert any("Download failed" in line for line in lines)
 
 
-def test_quota_exceeded_prints_error_and_exits_1() -> None:
-    lines, code = _run_main(
-        ["https://youtu.be/abc"],
-        _StepMocks(check_quota=MagicMock(side_effect=QuotaExceeded("100 available, 500 needed"))),
-    )
-    assert code == 1
-    assert any("Quota" in line or "quota" in line for line in lines)
-
-
 @pytest.mark.parametrize("error_cls", [CompressFailed, TranscriptionFailed, RequestRejected])
 def test_transcription_error_prints_the_reason_and_exits_1(error_cls: type[Exception]) -> None:
     lines, code = _run_main(
@@ -456,19 +446,6 @@ def test_transcription_timeout_says_the_podcast_may_be_too_long() -> None:
     )
     assert code == 1
     assert any("too long" in line and "524" in line for line in lines)
-
-
-def test_quota_check_not_called_when_extraction_fails() -> None:
-    """check_quota must not be called if extraction raised (no chapters to sum)."""
-    mock_cq = MagicMock()
-    _run_main(
-        ["https://youtu.be/abc"],
-        _StepMocks(
-            extract_highlights=MagicMock(side_effect=LLMFailed("rate limit")),
-            check_quota=mock_cq,
-        ),
-    )
-    mock_cq.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -505,13 +482,53 @@ def test_trim_zero_logs_trimming_message() -> None:
 
 
 # ---------------------------------------------------------------------------
-# ELEVENLABS_COST_PER_1K_CHARS env var validation
+# Speech: pieces, errors and cost
 # ---------------------------------------------------------------------------
 
 
-def test_invalid_cost_env_var_uses_default() -> None:
-    """Bad ELEVENLABS_COST_PER_1K_CHARS value logs warning and uses default."""
-    with patch.dict(os.environ, {"ELEVENLABS_COST_PER_1K_CHARS": "not-a-number"}):
-        lines, code = _run_main(["https://youtu.be/abc"])
-        assert code is None or code == 0
-        assert any("Invalid" in line and "ELEVENLABS_COST_PER_1K_CHARS" in line for line in lines)
+def test_each_chapter_title_is_its_own_audio_piece() -> None:
+    """The assembly step puts the pause after a title, so the text holds no pause tag."""
+    chapters = [_make_chapter(title="First", script="One."), _make_chapter(title="Second", script="Two.")]
+    synthesise = _synthesise_returning_cost(0.0)
+
+    _run_main(
+        ["https://youtu.be/abc", "--lang", "PL"],
+        _StepMocks(
+            extract_highlights=MagicMock(return_value=ExtractionResult("Intro.", "Outro.", chapters)),
+            synthesise_audio=synthesise,
+        ),
+    )
+
+    assert synthesise.call_args.args[0] == [
+        AudioSegment("Intro.", "overview_pl"),
+        AudioSegment("First", "ch_0_title_pl"),
+        AudioSegment("One.", "ch_0_script_pl"),
+        AudioSegment("Second", "ch_1_title_pl"),
+        AudioSegment("Two.", "ch_1_script_pl"),
+        AudioSegment("Outro.", "closing_pl"),
+    ]
+
+
+def test_audio_files_go_to_assembly_in_order() -> None:
+    assemble = MagicMock(return_value=Path("output.m4a"))
+
+    _run_main(["https://youtu.be/abc"], _StepMocks(concat_to_m4a=assemble))
+
+    assert assemble.call_args.args[0] == [Path("overview.mp3"), Path("closing.mp3")]
+
+
+def test_refused_speech_request_logs_the_reason_and_exits_1() -> None:
+    lines, code = _run_main(
+        ["https://youtu.be/abc"],
+        _StepMocks(synthesise_audio=MagicMock(side_effect=RequestRejected("OpenRouter answered 402: no credits"))),
+    )
+
+    assert code == 1
+    assert "TTS failed: OpenRouter answered 402: no credits" in lines
+
+
+@pytest.mark.parametrize(("cost", "shown"), [(0.0273, "TTS: ~$0.0273 | total: ~$0.0273"), (0.0, "TTS: $0 (cached)")])
+def test_cost_summary_shows_the_cost_of_the_new_speech(cost: float, shown: str) -> None:
+    lines, _ = _run_main(["https://youtu.be/abc"], _StepMocks(synthesise_audio=_synthesise_returning_cost(cost)))
+
+    assert any(shown in line for line in lines)

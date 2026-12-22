@@ -63,5 +63,6 @@ def openrouter_client(
         raise retryable_error(message) from err
     except httpx.TimeoutException as err:
         raise timeout_error(f"OpenRouter did not answer within {timeout_seconds} s") from err
-    except (httpx.RequestError, errors.NoResponseError) as err:
+    # StreamError: the SDK cannot build its own error from a speech answer with an error status and no body.
+    except (httpx.RequestError, httpx.StreamError, errors.NoResponseError) as err:
         raise retryable_error(f"No usable answer from OpenRouter: {err}") from err

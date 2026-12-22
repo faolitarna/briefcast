@@ -1,7 +1,6 @@
 import argparse
 import hashlib
 import logging
-import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -16,18 +15,17 @@ from briefcast.errors import (
     InvalidURL,
     LLMFailed,
     NoHighlightsFound,
-    QuotaExceeded,
     RequestRejected,
     TranscriptionFailed,
     TranscriptionTimedOut,
     TTSFailed,
 )
 from briefcast.logging_config import console, setup_logging
-from briefcast.models import AudioSegment, ExtractionResult, TranscriptionResult
-from briefcast.tools.elevenlabs import check_quota, synthesise_audio
+from briefcast.models import AudioSegment, ExtractionResult, SpeechResult, TranscriptionResult
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.highlight_extractor import extract_highlights
 from briefcast.tools.transcription import transcribe_audio
+from briefcast.tools.tts import synthesise_audio
 from briefcast.tools.youtube import download_audio
 
 logger = logging.getLogger(__name__)
@@ -41,10 +39,6 @@ _LANG_BY_TRANSCRIPT_NAME = {
     "POL": "PL",
     "DEU": "DE",
 }
-
-# ELEVENLABS_COST_PER_1K_CHARS: USD per 1,000 characters. Default 0.30 (free/Creator PAYG rate).
-# Check your rate at elevenlabs.io/app/billing → Usage based billing.
-_DEFAULT_COST_PER_1K_CHARS = "0.30"
 
 
 def _format_cost(cost: float) -> str:
@@ -146,66 +140,30 @@ def _extract(transcript_text: str, cache_path: Path, lang: str) -> ExtractionRes
         sys.exit(1)
 
 
-def _read_cost_per_1k_chars() -> float:
-    raw_cost = os.environ.get("ELEVENLABS_COST_PER_1K_CHARS", _DEFAULT_COST_PER_1K_CHARS)
-    try:
-        return float(raw_cost)
-    except ValueError:
-        logger.warning(
-            "Invalid ELEVENLABS_COST_PER_1K_CHARS=%r — using default %s",
-            raw_cost,
-            _DEFAULT_COST_PER_1K_CHARS,
-        )
-        return float(_DEFAULT_COST_PER_1K_CHARS)
-
-
-def _check_tts_quota(result: ExtractionResult) -> float:
-    """Return the estimated cost of the speech. Exit if the ElevenLabs quota is too small for it."""
-    cost_per_1k = _read_cost_per_1k_chars()
-    chapter_chars = sum(len(c.title) + len(c.script) for c in result.chapters)
-    total_chars = len(result.overview) + chapter_chars + len(result.closing)
-    estimated_cost = total_chars / 1000 * cost_per_1k
-    logger.info(
-        "Checking ElevenLabs quota (%d chars needed, ~$%.4f at $%.2f/1k chars)...",
-        total_chars,
-        estimated_cost,
-        cost_per_1k,
-    )
-    try:
-        check_quota(total_chars)
-    except QuotaExceeded as exc:
-        logger.error("Quota exceeded: %s", exc)
-        sys.exit(1)
-    logger.info("Quota OK.")
-    return estimated_cost
-
-
 def _build_segments(result: ExtractionResult, file_tag: str) -> list[AudioSegment]:
-    """Return the audio pieces in playing order: overview → chapters → closing."""
-    return [
-        AudioSegment(text=result.overview, cache_name=f"overview_{file_tag}"),
-        *[
-            AudioSegment(text=f'{ch.title}<break time="1.5s"/>{ch.script}', cache_name=f"ch_{i}_{file_tag}")
-            for i, ch in enumerate(result.chapters)
-        ],
-        AudioSegment(text=result.closing, cache_name=f"closing_{file_tag}"),
-    ]
+    """Return the audio pieces in playing order. The assembly step puts a pause between them, also after a title."""
+    segments = [AudioSegment(text=result.overview, cache_name=f"overview_{file_tag}")]
+    for i, chapter in enumerate(result.chapters):
+        segments.append(AudioSegment(text=chapter.title, cache_name=f"ch_{i}_title_{file_tag}"))
+        segments.append(AudioSegment(text=chapter.script, cache_name=f"ch_{i}_script_{file_tag}"))
+    segments.append(AudioSegment(text=result.closing, cache_name=f"closing_{file_tag}"))
+    return segments
 
 
-def _synthesise(segments: list[AudioSegment], work_dir: Path, lang: str, progress: Progress) -> list[Path]:
+def _synthesise(segments: list[AudioSegment], work_dir: Path, lang: str, progress: Progress) -> SpeechResult:
     task = progress.add_task("Synthesising...", total=len(segments))
     try:
-        audio_paths = synthesise_audio(
+        speech = synthesise_audio(
             segments,
             work_dir,
             lang=lang,
             on_segment_done=lambda _i: progress.advance(task),
         )
-    except TTSFailed as exc:
+    except (TTSFailed, RequestRejected) as exc:
         logger.error("TTS failed: %s", exc)
         sys.exit(1)
     progress.update(task, description="Synthesised")
-    return audio_paths
+    return speech
 
 
 def _assemble(audio_paths: list[Path], output_path: Path) -> Path:
@@ -219,10 +177,10 @@ def _assemble(audio_paths: list[Path], output_path: Path) -> Path:
 
 def _log_costs(transcription_cost: float, llm_cost: float, tts_cost: float) -> None:
     logger.info(
-        "Cost summary — transcription: %s | LLM: %s | TTS: ~$%.4f | total: ~$%.4f",
+        "Cost summary — transcription: %s | LLM: %s | TTS: %s | total: ~$%.4f",
         _format_cost(transcription_cost),
         _format_cost(llm_cost),
-        tts_cost,
+        _format_cost(tts_cost),
         transcription_cost + llm_cost + tts_cost,
     )
 
@@ -250,11 +208,10 @@ def main() -> None:
         file_tag = f"{lang.lower()}{trim_tag}"
 
         result = _extract(transcription.data["text"], work_dir / f"chapters_{file_tag}.json", lang)
-        tts_cost = _check_tts_quota(result)
 
         logger.info("Synthesising overview, %d chapter(s), closing...", len(result.chapters))
-        audio_paths = _synthesise(_build_segments(result, file_tag), work_dir, lang, progress)
-        output_path = _assemble(audio_paths, work_dir / f"output_{file_tag}.m4a")
+        speech = _synthesise(_build_segments(result, file_tag), work_dir, lang, progress)
+        output_path = _assemble(speech.audio_paths, work_dir / f"output_{file_tag}.m4a")
 
-        _log_costs(transcription.cost, result.llm_cost, tts_cost)
+        _log_costs(transcription.cost, result.llm_cost, speech.cost)
         logger.info("Done: %s", output_path)

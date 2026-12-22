@@ -7,7 +7,7 @@ Generates short audio highlight reels from YouTube podcasts. Given a URL, produc
 1. **Download** — fetches audio from YouTube via yt-dlp
 2. **Transcribe** — converts audio to text using Whisper large-v3-turbo via OpenRouter (language auto-detected)
 3. **Extract** — LLM identifies actionable insights grounded in transcript quotes, structures them as an overview, up to 5 titled chapters, and a closing. Translates inline if output language differs from source
-4. **Synthesise** — ElevenLabs TTS renders each section to speech
+4. **Synthesise** — MAI-Voice-2.1-Flash via OpenRouter turns each section into speech
 5. **Assemble** — ffmpeg concatenates sections with silence gaps, normalises loudness, encodes to AAC
 
 ## Architecture
@@ -19,7 +19,7 @@ flowchart TD
     DL["yt-dlp\ndownload audio"]
     TR["Whisper via OpenRouter\ntranscribe"]
     EX["LLM via OpenRouter\nextract highlights"]
-    TTS["ElevenLabs TTS\nsynthesise speech"]
+    TTS["MAI-Voice via OpenRouter\nsynthesise speech"]
     ASM["ffmpeg\nassemble .m4a"]
 
     OUT(["output.m4a"])
@@ -37,7 +37,7 @@ flowchart TD
 | Audio download | [yt-dlp](https://github.com/yt-dlp/yt-dlp) |
 | Transcription | Whisper via [OpenRouter](https://openrouter.ai) (`openai/whisper-large-v3-turbo`) |
 | Highlight extraction | LLM via [OpenRouter](https://openrouter.ai) (default: `anthropic/claude-sonnet-5.6`) |
-| TTS synthesis | ElevenLabs TTS |
+| TTS synthesis | MAI-Voice-2.1-Flash via [OpenRouter](https://openrouter.ai) (`microsoft/mai-voice-2.1-flash`, voice Grant) |
 | Audio assembly | ffmpeg |
 | Orchestration | Plain Python (no framework) |
 
@@ -59,13 +59,8 @@ cp .env.template .env
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ELEVENLABS_API_KEY` | Yes | API key for TTS synthesis. |
-| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for transcription and highlight extraction. |
+| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for transcription, highlight extraction and speech. |
 | `LLM_MODEL` | No | OpenRouter model ID for highlight extraction. Default: `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
-| `ELEVENLABS_VOICE_EN` | No | Voice ID for English output. Built-in fallback exists. |
-| `ELEVENLABS_VOICE_PL` | Yes (for `--lang PL`) | Voice ID for Polish output. No fallback. |
-| `ELEVENLABS_VOICE_DE` | Yes (for `--lang DE`) | Voice ID for German output. No fallback. |
-| `ELEVENLABS_COST_PER_1K_CHARS` | No | USD per 1,000 TTS characters for cost estimates in logs. Default: `0.30`. |
 | `LOG_LEVEL` | No | Log verbosity: `DEBUG`, `INFO` (default), `WARNING`, `ERROR`. |
 
 ### Install and Run
@@ -114,11 +109,10 @@ LOG_LEVEL=DEBUG uv run briefcast "https://www.youtube.com/watch?v=abc123"
 |-------|-------|-----|
 | `Invalid URL` | Non-YouTube URL | Provide a `youtube.com` or `youtu.be` URL |
 | `Download failed` | yt-dlp network error | Check connection; retries automatically |
-| `Quota exceeded` | ElevenLabs free tier exhausted | Wait for reset or upgrade plan |
-| `Transcription failed` or `Extraction failed`, with `OpenRouter answered 401` | Wrong OpenRouter key | Check `OPENROUTER_API_KEY` |
-| `Transcription failed` or `Extraction failed`, with `OpenRouter answered 402` | No OpenRouter credits left | Add credits at openrouter.ai |
+| `Transcription failed`, `Extraction failed` or `TTS failed`, with `OpenRouter answered 401` | Wrong OpenRouter key | Check `OPENROUTER_API_KEY` |
+| `Transcription failed`, `Extraction failed` or `TTS failed`, with `OpenRouter answered 402` | No OpenRouter credits left | Add credits at openrouter.ai |
 | `Transcription timed out` | The podcast may be too long: the limit is roughly 75 minutes, estimated from one test | Use a shorter podcast, or `--trim` |
-| `TTS failed` | ElevenLabs transient error | Retries automatically; check API status if persistent |
+| `TTS failed`, with another error | Temporary OpenRouter error | Retries automatically; check the OpenRouter status if it persists |
 | `Assembly failed` | ffmpeg encoding error | Verify ffmpeg is installed and up to date |
 | `Unsupported input language` | Podcast not in EN/PL/DE | Only English, Polish, German supported |
 

@@ -22,10 +22,6 @@ class TranscriptionTimedOut(BriefcastError):
     """The podcast may be too long for one request — non-retryable, because each attempt might be billed."""
 
 
-class QuotaExceeded(BriefcastError):
-    """ElevenLabs quota exhausted — non-retryable."""
-
-
 class LLMFailed(BriefcastError):
     """LLM API error, or an answer that fails the checks — retryable."""
 
@@ -39,7 +35,7 @@ class NoHighlightsFound(BriefcastError):
 
 
 class TTSFailed(BriefcastError):
-    """ElevenLabs TTS error — retryable."""
+    """Text-to-speech API error — retryable."""
 
 
 class AssembleFailed(BriefcastError):
