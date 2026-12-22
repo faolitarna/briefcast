@@ -1,0 +1,46 @@
+"""A stand-in for the OpenRouter server, used by the `openrouter` fixture."""
+
+import json
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+
+
+@dataclass
+class FakeOpenRouter:
+    """Stands in for the OpenRouter server: the real SDK runs against it.
+
+    `answers` holds the next answers in order: (status, JSON body), or an exception to raise.
+    The last answer repeats. `requests` holds the JSON body of each request received.
+    """
+
+    answers: list[tuple[int, dict] | Exception] = field(default_factory=list)
+    requests: list[dict[str, Any]] = field(default_factory=list)
+
+    def answer_chat(self, content: str | None, cost: float | None = 0.0042) -> None:
+        """Add a chat completion in the shape of the OpenRouter API reference."""
+        usage = {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15}
+        body = {
+            "id": "gen-1",
+            "object": "chat.completion",
+            "created": 1,
+            "model": "test/model",
+            "system_fingerprint": None,
+            "choices": [
+                {"index": 0, "finish_reason": "stop", "message": {"role": "assistant", "content": content}},
+            ],
+            "usage": usage if cost is None else {**usage, "cost": cost},
+        }
+        self.answers.append((200, body))
+
+    def answer_error(self, status: int, message: str) -> None:
+        self.answers.append((status, {"error": {"code": status, "message": message}}))
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(json.loads(request.read()))
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        status, body = answer
+        return httpx.Response(status, json=body, request=request)

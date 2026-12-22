@@ -19,7 +19,11 @@ class QuotaExceeded(BriefcastError):
 
 
 class LLMFailed(BriefcastError):
-    """LLM API error — retryable."""
+    """LLM API error, or an answer that fails the checks — retryable."""
+
+
+class RequestRejected(BriefcastError):
+    """OpenRouter refused the request, for example a wrong key or no credits — non-retryable."""
 
 
 class NoHighlightsFound(BriefcastError):

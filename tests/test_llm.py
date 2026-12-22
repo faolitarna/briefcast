@@ -1,26 +1,19 @@
-"""Tests for briefcast/tools/llm.py — LiteLLM wrapper with retry.
+"""Tests for briefcast/tools/llm.py — one LLM call through the OpenRouter SDK.
 
-All tests mock litellm.completion; no real API calls are made.
+The real SDK runs against a fake server (see `openrouter` in conftest.py); no real API calls are made.
 """
 
-from unittest.mock import MagicMock, call, patch
+import logging
 
+import httpx
 import pytest
 
-from briefcast.errors import LLMFailed
-from briefcast.retry import _DEFAULT_WAITS as _RETRY_WAITS
-from briefcast.tools.llm import _DEFAULT_MODEL, _REASONING_EFFORT, call_llm
+from briefcast.errors import LLMFailed, RequestRejected
+from briefcast.tools.llm import call_llm
+from tests.fake_openrouter import FakeOpenRouter
 
-# ---------------------------------------------------------------------------
-# Helpers
-# ---------------------------------------------------------------------------
-
-
-def _make_response(content: str | None) -> MagicMock:
-    """Build a minimal litellm response mock."""
-    response = MagicMock()
-    response.choices[0].message.content = content
-    return response
+_PROMPT = "hello"
+_SCHEMA = {"type": "object", "properties": {"answer": {"type": "string"}}}
 
 
 # ---------------------------------------------------------------------------
@@ -28,199 +21,111 @@ def _make_response(content: str | None) -> MagicMock:
 # ---------------------------------------------------------------------------
 
 
-def test_call_llm_returns_content_on_first_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hello"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response("world")
-        result = call_llm(messages)
+def test_returns_content_and_the_cost_openrouter_reports(openrouter: FakeOpenRouter) -> None:
+    openrouter.answer_chat("world", cost=0.0031)
+
+    result = call_llm(_PROMPT, _SCHEMA)
 
     assert result.content == "world"
-    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT)
+    assert result.cost == 0.0031
 
 
-def test_call_llm_returns_empty_string_as_is() -> None:
-    """Empty content is returned without raising — caller validates."""
-    messages = [{"role": "user", "content": "hello"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response("")
-        result = call_llm(messages)
+def test_asks_for_enforced_json_only_from_providers_that_support_it(openrouter: FakeOpenRouter) -> None:
+    openrouter.answer_chat("{}")
 
-    assert result.content == ""
+    call_llm(_PROMPT, _SCHEMA)
 
-
-def test_call_llm_returns_empty_string_when_content_is_none() -> None:
-    """LiteLLM returns None content for tool calls / no-text responses — must be coerced to str."""
-    messages = [{"role": "user", "content": "hello"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response(None)
-        result = call_llm(messages)
-
-    assert result.content == ""
-    assert isinstance(result.content, str)
+    request = openrouter.requests[0]
+    assert request["messages"] == [{"role": "user", "content": "hello"}]
+    assert request["reasoning"] == {"effort": "medium"}
+    assert request["provider"] == {"require_parameters": True}
+    assert request["response_format"]["type"] == "json_schema"
+    assert request["response_format"]["json_schema"]["strict"] is True
+    assert request["response_format"]["json_schema"]["schema"] == _SCHEMA
 
 
-# ---------------------------------------------------------------------------
-# Model resolution: argument → env var → default
-# ---------------------------------------------------------------------------
+def test_missing_content_becomes_an_empty_string(openrouter: FakeOpenRouter) -> None:
+    openrouter.answer_chat(None)
+
+    assert call_llm(_PROMPT, _SCHEMA).content == ""
 
 
-def test_call_llm_uses_explicit_model_argument(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response("ok")
-        call_llm(messages, model="anthropic/claude-3-haiku")
+def test_missing_cost_is_logged_and_counted_as_zero(
+    openrouter: FakeOpenRouter, caplog: pytest.LogCaptureFixture
+) -> None:
+    openrouter.answer_chat("ok", cost=None)
 
-    mock_completion.assert_called_once_with(
-        model="anthropic/claude-3-haiku", messages=messages, reasoning_effort=_REASONING_EFFORT
-    )
+    with caplog.at_level(logging.WARNING, logger="briefcast"):
+        result = call_llm(_PROMPT, _SCHEMA)
 
-
-def test_call_llm_uses_env_var_when_no_argument(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LLM_MODEL", "openai/gpt-4o-mini")
-    messages = [{"role": "user", "content": "hi"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response("ok")
-        call_llm(messages)
-
-    mock_completion.assert_called_once_with(
-        model="openai/gpt-4o-mini", messages=messages, reasoning_effort=_REASONING_EFFORT
-    )
-
-
-def test_call_llm_falls_back_to_default_when_no_env_or_argument(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response("ok")
-        call_llm(messages)
-
-    mock_completion.assert_called_once_with(model=_DEFAULT_MODEL, messages=messages, reasoning_effort=_REASONING_EFFORT)
-
-
-def test_explicit_model_overrides_env_var(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("LLM_MODEL", "openai/gpt-4o-mini")
-    messages = [{"role": "user", "content": "hi"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response("ok")
-        call_llm(messages, model="anthropic/claude-3-haiku")
-
-    mock_completion.assert_called_once_with(
-        model="anthropic/claude-3-haiku", messages=messages, reasoning_effort=_REASONING_EFFORT
-    )
+    assert result.cost == 0.0
+    assert "no cost" in caplog.text
 
 
 # ---------------------------------------------------------------------------
-# Retry behaviour
+# Model: env var → default
 # ---------------------------------------------------------------------------
 
 
-def test_call_llm_retries_on_failure_and_succeeds(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Fails twice, succeeds on third attempt — no LLMFailed raised."""
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
-    attempts = [RuntimeError("timeout"), RuntimeError("timeout"), _make_response("ok")]
+def test_default_model_is_haiku(openrouter: FakeOpenRouter) -> None:
+    openrouter.answer_chat("ok")
 
-    with (
-        patch("briefcast.tools.llm.litellm.completion", side_effect=attempts),
-        patch("briefcast.retry.time.sleep") as mock_sleep,
-    ):
-        result = call_llm(messages)
+    call_llm(_PROMPT, _SCHEMA)
 
-    assert result.content == "ok"
-    # Slept before attempt 2 and 3 (_RETRY_WAITS[0] and [1])
-    assert mock_sleep.call_args_list == [call(_RETRY_WAITS[0]), call(_RETRY_WAITS[1])]
+    assert openrouter.requests[0]["model"] == "anthropic/claude-haiku-5.5"
 
 
-def test_call_llm_raises_llm_failed_after_4_failures(monkeypatch: pytest.MonkeyPatch) -> None:
-    """All 4 attempts fail — must raise LLMFailed."""
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
+def test_llm_model_overrides_the_default(openrouter: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LLM_MODEL", "openai/gpt-5.4")
+    openrouter.answer_chat("ok")
 
-    with (
-        patch(
-            "briefcast.tools.llm.litellm.completion",
-            side_effect=RuntimeError("api error"),
-        ),
-        patch("briefcast.retry.time.sleep"),
-    ):
-        with pytest.raises(LLMFailed):
-            call_llm(messages)
+    call_llm(_PROMPT, _SCHEMA)
+
+    assert openrouter.requests[0]["model"] == "openai/gpt-5.4"
 
 
-def test_call_llm_makes_exactly_4_attempts_on_full_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
-
-    with (
-        patch(
-            "briefcast.tools.llm.litellm.completion",
-            side_effect=RuntimeError("api error"),
-        ) as mock_completion,
-        patch("briefcast.retry.time.sleep"),
-    ):
-        with pytest.raises(LLMFailed):
-            call_llm(messages)
-
-    assert mock_completion.call_count == 4
+# ---------------------------------------------------------------------------
+# Failures: which error the caller sees
+# ---------------------------------------------------------------------------
 
 
-def test_call_llm_sleep_waits_match_retry_waits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Sleeps must be exactly _RETRY_WAITS values (no sleep on first attempt)."""
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
+@pytest.mark.parametrize("status", [408, 429, 500, 503, 529])
+def test_temporary_failure_is_retryable_and_sent_once(openrouter: FakeOpenRouter, status: int) -> None:
+    openrouter.answer_error(status, "try later")
 
-    with (
-        patch(
-            "briefcast.tools.llm.litellm.completion",
-            side_effect=RuntimeError("fail"),
-        ),
-        patch("briefcast.retry.time.sleep") as mock_sleep,
-    ):
-        with pytest.raises(LLMFailed):
-            call_llm(messages)
+    with pytest.raises(LLMFailed, match=f"{status}: try later"):
+        call_llm(_PROMPT, _SCHEMA)
 
-    assert mock_sleep.call_count == len(_RETRY_WAITS)
-    actual_waits = [c.args[0] for c in mock_sleep.call_args_list]
-    assert actual_waits == list(_RETRY_WAITS)
+    assert len(openrouter.requests) == 1, "the SDK must not retry on its own"
 
 
-def test_call_llm_no_sleep_on_first_attempt(monkeypatch: pytest.MonkeyPatch) -> None:
-    """First attempt must not sleep."""
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
+@pytest.mark.parametrize("status", [400, 401, 402, 403, 404])
+def test_refused_request_is_not_retryable(openrouter: FakeOpenRouter, status: int) -> None:
+    openrouter.answer_error(status, "refused")
 
-    with (
-        patch("briefcast.tools.llm.litellm.completion", return_value=_make_response("ok")),
-        patch("briefcast.retry.time.sleep") as mock_sleep,
-    ):
-        call_llm(messages)
-
-    mock_sleep.assert_not_called()
+    with pytest.raises(RequestRejected, match=f"{status}: refused"):
+        call_llm(_PROMPT, _SCHEMA)
 
 
-def test_call_llm_failed_message_includes_underlying_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    """LLMFailed message must include the last error — primary debugging signal on exhaustion."""
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
+@pytest.mark.parametrize("failure", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")])
+def test_no_answer_is_retryable(openrouter: FakeOpenRouter, failure: Exception) -> None:
+    openrouter.answers.append(failure)
 
-    with (
-        patch(
-            "briefcast.tools.llm.litellm.completion",
-            side_effect=RuntimeError("upstream 503"),
-        ),
-        patch("briefcast.retry.time.sleep"),
-    ):
-        with pytest.raises(LLMFailed, match="upstream 503"):
-            call_llm(messages)
+    with pytest.raises(LLMFailed):
+        call_llm(_PROMPT, _SCHEMA)
 
 
-def test_call_llm_passes_reasoning_effort(monkeypatch: pytest.MonkeyPatch) -> None:
-    """reasoning_effort constant is forwarded to litellm.completion()."""
-    monkeypatch.delenv("LLM_MODEL", raising=False)
-    messages = [{"role": "user", "content": "hi"}]
-    with patch("briefcast.tools.llm.litellm.completion") as mock_completion:
-        mock_completion.return_value = _make_response("ok")
-        call_llm(messages)
-    assert mock_completion.call_args.kwargs["reasoning_effort"] == _REASONING_EFFORT
+def test_answer_in_an_unknown_shape_is_retryable(openrouter: FakeOpenRouter) -> None:
+    openrouter.answers.append((200, {"error": {"code": 502, "message": "provider failed"}}))
+
+    with pytest.raises(LLMFailed):
+        call_llm(_PROMPT, _SCHEMA)
+
+
+def test_missing_key_stops_before_any_request(openrouter: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+
+    with pytest.raises(RequestRejected, match="OPENROUTER_API_KEY"):
+        call_llm(_PROMPT, _SCHEMA)
+
+    assert openrouter.requests == []

@@ -5,6 +5,7 @@ from pathlib import Path
 from briefcast.errors import LLMFailed, NoHighlightsFound
 from briefcast.models import Chapter, ExtractionResult
 from briefcast.prompts import load_prompt
+from briefcast.retry import retry_call
 from briefcast.tools.llm import call_llm
 
 logger = logging.getLogger(__name__)
@@ -15,6 +16,33 @@ logger = logging.getLogger(__name__)
 
 _MAX_CHAPTERS = 5
 _MAX_TOTAL_WORDS = 1500
+
+_STRING = {"type": "string"}
+# The shape that OpenRouter enforces: the same one as <output_format> in the prompt.
+# The chapter and word limits are checked in code, because Anthropic does not enforce them in a schema.
+_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "overview": _STRING,
+        "closing": _STRING,
+        "chapters": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "reasoning": _STRING,
+                    "quotes": {"type": "array", "items": _STRING},
+                    "title": _STRING,
+                    "script": _STRING,
+                },
+                "required": ["reasoning", "quotes", "title", "script"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["overview", "closing", "chapters"],
+    "additionalProperties": False,
+}
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -81,6 +109,7 @@ def extract_highlights(
 
     cache_path: caller-supplied path for the JSON cache (e.g. work_dir / "chapters.json").
     Results are written to cache_path after validation; re-run reads from cache.
+    A failed call and an answer that fails the checks are both retried.
     """
     if cache_path.exists():
         return _load_cache(cache_path)
@@ -92,9 +121,19 @@ def extract_highlights(
         .replace("{output_language}", output_language)
         .replace("{transcript}", transcript)
     )
-    llm_result = call_llm([{"role": "user", "content": prompt}])
+    cost_of_all_attempts = 0.0
 
-    result = _parse_extraction_response(llm_result.content)
-    result.llm_cost = llm_result.cost
+    def _attempt() -> ExtractionResult:
+        nonlocal cost_of_all_attempts
+        llm_result = call_llm(prompt, _RESPONSE_SCHEMA)
+        cost_of_all_attempts += llm_result.cost
+        return _parse_extraction_response(llm_result.content)
+
+    result = retry_call(
+        _attempt,
+        (LLMFailed,),
+        on_retry=lambda attempt, wait, exc: logger.warning("LLM retrying in %ds (attempt %d): %s", wait, attempt, exc),
+    )
+    result.llm_cost = cost_of_all_attempts
     _write_cache(result, cache_path)
     return result

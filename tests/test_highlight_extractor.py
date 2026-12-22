@@ -1,17 +1,19 @@
 """Tests for briefcast/tools/highlight_extractor.py — highlight extraction with caching.
 
-All tests mock call_llm; no real API calls are made.
+No real API calls are made: tests mock call_llm, or run the SDK against a fake server.
 """
 
 import json
+from collections.abc import Generator
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
-from briefcast.errors import LLMFailed, NoHighlightsFound
+from briefcast.errors import LLMFailed, NoHighlightsFound, RequestRejected
 from briefcast.models import Chapter, ExtractionResult, LLMResult
 from briefcast.tools.highlight_extractor import extract_highlights
+from tests.fake_openrouter import FakeOpenRouter
 
 _VALID_CHAPTER = {
     "title": "Use the 5-minute rule",
@@ -19,6 +21,14 @@ _VALID_CHAPTER = {
     "quotes": ["just commit to five minutes"],
     "reasoning": "Concrete technique with a named method and clear action.",
 }
+
+
+@pytest.fixture(autouse=True)
+def retry_sleep() -> Generator[MagicMock]:
+    """No real waits between attempts."""
+    with patch("briefcast.retry.time.sleep") as mock_sleep:
+        yield mock_sleep
+
 
 _VALID_LLM_RESULT = LLMResult(
     content=json.dumps(
@@ -254,7 +264,7 @@ def test_default_output_language_is_english(tmp_path: Path) -> None:
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_VALID_LLM_RESULT) as mock_llm:
         extract_highlights("transcript", tmp_path / "chapters.json")
 
-    prompt_content = mock_llm.call_args[0][0][0]["content"]
+    prompt_content = mock_llm.call_args[0][0]
     assert "English" in prompt_content
 
 
@@ -262,7 +272,7 @@ def test_non_default_output_language_forwarded_to_prompt(tmp_path: Path) -> None
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_VALID_LLM_RESULT) as mock_llm:
         extract_highlights("transcript", tmp_path / "chapters.json", output_language="Polish")
 
-    prompt_content = mock_llm.call_args[0][0][0]["content"]
+    prompt_content = mock_llm.call_args[0][0]
     assert prompt_content.count("Polish") >= 3
 
 
@@ -277,6 +287,74 @@ def test_transcript_with_braces_does_not_raise(tmp_path: Path) -> None:
     with patch("briefcast.tools.highlight_extractor.call_llm", return_value=_VALID_LLM_RESULT) as mock_llm:
         extract_highlights(brace_transcript, tmp_path / "chapters.json")
 
-    prompt_content = mock_llm.call_args[0][0][0]["content"]
+    prompt_content = mock_llm.call_args[0][0]
     assert "{John}" in prompt_content
     assert "{pomodoro}" in prompt_content
+
+
+# ---------------------------------------------------------------------------
+# Retries — the real SDK against a fake OpenRouter server
+# ---------------------------------------------------------------------------
+
+
+def test_answer_that_fails_the_checks_is_retried(openrouter: FakeOpenRouter, tmp_path: Path) -> None:
+    too_long = {**_VALID_CHAPTER, "script": " ".join(["word"] * 1501)}
+    openrouter.answer_chat(_make_llm_result([too_long]).content, cost=0.002)
+    openrouter.answer_chat(_VALID_LLM_RESULT.content, cost=0.003)
+
+    result = extract_highlights("transcript", tmp_path / "chapters.json")
+
+    assert result.chapters[0].title == _VALID_CHAPTER["title"]
+    assert len(openrouter.requests) == 2
+    assert result.llm_cost == pytest.approx(0.005), "the failed attempt was paid for too"
+
+
+def test_temporary_failure_is_retried(openrouter: FakeOpenRouter, tmp_path: Path) -> None:
+    openrouter.answer_error(503, "overloaded")
+    openrouter.answer_chat(_VALID_LLM_RESULT.content)
+
+    result = extract_highlights("transcript", tmp_path / "chapters.json")
+
+    assert len(result.chapters) == 1
+
+
+def test_stops_after_four_attempts(openrouter: FakeOpenRouter, retry_sleep: MagicMock, tmp_path: Path) -> None:
+    openrouter.answer_chat("not json")
+    cache_path = tmp_path / "chapters.json"
+
+    with pytest.raises(LLMFailed, match="Invalid JSON"):
+        extract_highlights("transcript", cache_path)
+
+    assert len(openrouter.requests) == 4
+    assert [wait.args[0] for wait in retry_sleep.call_args_list] == [5, 15, 30]
+    assert not cache_path.exists()
+
+
+@pytest.mark.parametrize("status", [401, 402])
+def test_wrong_key_or_no_credits_is_not_retried(openrouter: FakeOpenRouter, tmp_path: Path, status: int) -> None:
+    openrouter.answer_error(status, "refused")
+
+    with pytest.raises(RequestRejected):
+        extract_highlights("transcript", tmp_path / "chapters.json")
+
+    assert len(openrouter.requests) == 1
+
+
+def test_no_highlights_is_not_retried(openrouter: FakeOpenRouter, tmp_path: Path) -> None:
+    openrouter.answer_chat(_make_llm_result([]).content)
+
+    with pytest.raises(NoHighlightsFound):
+        extract_highlights("transcript", tmp_path / "chapters.json")
+
+    assert len(openrouter.requests) == 1
+
+
+def test_requested_schema_names_every_field_the_checks_need(openrouter: FakeOpenRouter, tmp_path: Path) -> None:
+    openrouter.answer_chat(_VALID_LLM_RESULT.content)
+
+    extract_highlights("transcript", tmp_path / "chapters.json")
+
+    schema = openrouter.requests[0]["response_format"]["json_schema"]["schema"]
+    chapter_schema = schema["properties"]["chapters"]["items"]
+    assert set(schema["required"]) == {"overview", "closing", "chapters"}
+    assert set(chapter_schema["required"]) == {"title", "script", "quotes", "reasoning"}

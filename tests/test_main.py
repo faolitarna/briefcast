@@ -18,6 +18,7 @@ from briefcast.errors import (
     LLMFailed,
     NoHighlightsFound,
     QuotaExceeded,
+    RequestRejected,
     TranscriptionFailed,
     TTSFailed,
 )
@@ -392,6 +393,20 @@ def test_unsupported_input_language_does_not_call_extract() -> None:
         transcript_language_code="es",
     )
     mock_extract_highlights.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
+# RequestRejected → message + exit 1
+# ---------------------------------------------------------------------------
+
+
+def test_request_rejected_logs_the_reason_and_exits_1() -> None:
+    lines, code = _run_main(
+        argv=["https://youtu.be/abc"],
+        mock_extract_highlights=MagicMock(side_effect=RequestRejected("OpenRouter answered 402: no credits")),
+    )
+    assert code == 1
+    assert any("402: no credits" in line for line in lines)
 
 
 # ---------------------------------------------------------------------------
