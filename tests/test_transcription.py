@@ -158,3 +158,12 @@ def test_missing_credits_stop_without_a_retry(openrouter: FakeOpenRouter, podcas
         transcribe_audio(podcast)
 
     assert len(openrouter.requests) == 1
+
+
+def test_transcript_without_a_language_is_not_cached(openrouter: FakeOpenRouter, podcast: Path) -> None:
+    """The pipeline cannot use it, so a cached copy would block every later run."""
+    openrouter.answer_transcription("Dzień dobry", language="")
+
+    transcribe_audio(podcast)
+
+    assert not podcast.with_suffix(".transcript.json").exists()

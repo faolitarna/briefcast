@@ -35,11 +35,9 @@ _LANG_NAMES = {"EN": "English", "PL": "Polish", "DE": "German"}
 # Transcripts name the language as "pl" or "Polish", which depends on the OpenRouter provider.
 # Old transcripts in the cache, from ElevenLabs Scribe, contain 3-letter codes such as "pol".
 _LANG_BY_TRANSCRIPT_NAME = {
-    "ENGLISH": "EN",
+    **{name.upper(): code for code, name in _LANG_NAMES.items()},
     "ENG": "EN",
-    "POLISH": "PL",
     "POL": "PL",
-    "GERMAN": "DE",
     "DEU": "DE",
 }
 

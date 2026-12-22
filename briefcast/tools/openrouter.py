@@ -17,6 +17,7 @@ from briefcast.errors import BriefcastError, RequestRejected
 _NO_SDK_RETRIES = RetryConfig("none", BackoffStrategy(0, 0, 1, 0), False)
 
 # Request timeout, gateway timeout, and the timeout of the edge network in front of OpenRouter.
+# Source: the 504 and 524 errors in the SDK (openrouter.errors), and the HTTP standard for 408.
 _TIMEOUT_STATUSES = frozenset({408, 504, 524})
 
 # Besides 408, the only client error that can succeed on a second try.

@@ -99,5 +99,7 @@ def transcribe_audio(audio_path: Path) -> TranscriptionResult:
             "transcribe retrying in %ds (attempt %d): %s", wait, attempt, exc
         ),
     )
-    cache_path.write_text(json.dumps(result.data, ensure_ascii=False))
+    # The pipeline stops without a language, so a cached copy would block every later run.
+    if result.data["language_code"]:
+        cache_path.write_text(json.dumps(result.data, ensure_ascii=False))
     return result
