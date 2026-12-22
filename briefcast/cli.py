@@ -15,6 +15,7 @@ from briefcast.errors import (
     LLMFailed,
     NoHighlightsFound,
     QuotaExceeded,
+    RequestRejected,
     TranscriptionFailed,
     TTSFailed,
 )
@@ -141,7 +142,7 @@ def main() -> None:
         except NoHighlightsFound as exc:
             logger.info("No highlights found: %s", exc)
             sys.exit(0)
-        except LLMFailed as exc:
+        except (LLMFailed, RequestRejected) as exc:
             logger.error("Extraction failed: %s", exc)
             sys.exit(1)
 

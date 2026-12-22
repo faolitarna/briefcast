@@ -7,7 +7,19 @@ pytest discovers this file by convention (no imports needed).
 from collections.abc import Callable
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
+
+from tests.fake_openrouter import FakeOpenRouter
+
+
+@pytest.fixture
+def openrouter(monkeypatch: pytest.MonkeyPatch) -> FakeOpenRouter:
+    fake = FakeOpenRouter()
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _transport, request: fake.handle(request))
+    return fake
 
 
 @pytest.fixture

@@ -1,11 +1,18 @@
 import logging
 import os
+from typing import Literal
 
-import litellm
+from openrouter.components import (
+    ChatFormatJSONSchemaConfig,
+    ChatJSONSchemaConfig,
+    ChatRequestReasoning,
+    ChatUserMessage,
+    ProviderPreferences,
+)
 
 from briefcast.errors import LLMFailed
 from briefcast.models import LLMResult
-from briefcast.retry import retry_call
+from briefcast.tools.openrouter import openrouter_client
 
 logger = logging.getLogger(__name__)
 
@@ -13,62 +20,58 @@ logger = logging.getLogger(__name__)
 # Constants
 # ---------------------------------------------------------------------------
 
-# "responses/" prefix = OpenAI Responses API, which supports reasoning_effort.
-_DEFAULT_MODEL = "openai/responses/gpt-5.4-mini"
-# "medium" balances extraction quality vs token cost; "high" doubles cost for marginal gain.
-_REASONING_EFFORT = "medium"
-
-# Silently drop params unsupported by the resolved model (e.g. reasoning_effort
-# when LLM_MODEL is set to a non-Responses-API provider).
-litellm.drop_params = True
+# OpenRouter model ID: https://openrouter.ai/anthropic/claude-sonnet-5.6
+_DEFAULT_MODEL = "anthropic/claude-sonnet-5.6"
+# "medium" balances extraction quality vs token cost.
+_REASONING_EFFORT: Literal["medium"] = "medium"
+# Reasoning over a long transcript can take more than a minute.
+_TIMEOUT_SECONDS = 180
 
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
 
-def call_llm(messages: list[dict], model: str | None = None) -> LLMResult:
-    """Call the LLM via LiteLLM with exponential-backoff retry.
+def call_llm(prompt: str, response_schema: dict) -> LLMResult:
+    """Call the LLM once through OpenRouter. The caller makes the retries.
 
     Args:
-        messages: OpenAI-format message list — [{"role": str, "content": str}, ...]
-        model: LiteLLM model string; overrides LLM_MODEL env var when provided.
-
-    Returns:
-        LLMResult with content string and estimated cost.
+        prompt: Sent as one user message.
+        response_schema: JSON Schema that OpenRouter enforces on the answer.
 
     Raises:
-        LLMFailed: After 4 failed attempts.
+        LLMFailed: The call failed, and a second try can succeed.
+        RequestRejected: The call failed, and a second try cannot succeed.
     """
-    resolved_model = model or os.environ.get("LLM_MODEL") or _DEFAULT_MODEL
+    model = os.environ.get("LLM_MODEL") or _DEFAULT_MODEL
 
-    def _attempt() -> LLMResult:
-        try:
-            response = litellm.completion(
-                model=resolved_model,
-                messages=messages,
-                reasoning_effort=_REASONING_EFFORT,
-            )
-            content = response.choices[0].message.content or ""
-            usage = response.usage
-            try:
-                cost = litellm.completion_cost(completion_response=response)
-                logger.info(
-                    "LLM usage: %d prompt + %d completion tokens, ~$%.4f (%s)",
-                    usage.prompt_tokens,
-                    usage.completion_tokens,
-                    cost,
-                    resolved_model,
-                )
-            except Exception:
-                cost = 0.0
-                logger.debug("LLM usage: %d total tokens (cost unavailable)", usage.total_tokens)
-            return LLMResult(content=content, cost=cost)
-        except Exception as e:
-            raise LLMFailed(f"LLM call failed: {e}") from e
+    with openrouter_client(LLMFailed, _TIMEOUT_SECONDS) as client:
+        response = client.chat.send(
+            model=model,
+            messages=[ChatUserMessage(role="user", content=prompt)],
+            reasoning=ChatRequestReasoning(effort=_REASONING_EFFORT),
+            response_format=ChatFormatJSONSchemaConfig(
+                type="json_schema",
+                json_schema=ChatJSONSchemaConfig(name="response", strict=True, schema_=response_schema),
+            ),
+            # Without this, OpenRouter can pick a provider that ignores the schema.
+            provider=ProviderPreferences(require_parameters=True),
+        )
 
-    return retry_call(
-        _attempt,
-        (LLMFailed,),
-        on_retry=lambda attempt, wait, exc: logger.warning("LLM retrying in %ds (attempt %d): %s", wait, attempt, exc),
+    content = response.choices[0].message.content if response.choices else None
+    # The SDK types also allow a list of images or files, which this request cannot produce.
+    text = content if isinstance(content, str) else ""
+
+    usage = response.usage
+    if usage is None or not isinstance(usage.cost, float | int):
+        logger.warning("OpenRouter reported no cost for the LLM call (%s)", model)
+        return LLMResult(content=text, cost=0.0)
+
+    logger.info(
+        "LLM usage: %d prompt + %d completion tokens, $%.4f (%s)",
+        usage.prompt_tokens,
+        usage.completion_tokens,
+        usage.cost,
+        model,
     )
+    return LLMResult(content=text, cost=usage.cost)

@@ -18,7 +18,7 @@ flowchart TD
 
     DL["yt-dlp\ndownload audio"]
     TR["ElevenLabs Scribe v2\ntranscribe"]
-    EX["LLM via LiteLLM\nextract highlights"]
+    EX["LLM via OpenRouter\nextract highlights"]
     TTS["ElevenLabs TTS\nsynthesise speech"]
     ASM["ffmpeg\nassemble .m4a"]
 
@@ -36,7 +36,7 @@ flowchart TD
 |-----------|-----------|
 | Audio download | [yt-dlp](https://github.com/yt-dlp/yt-dlp) |
 | Transcription | ElevenLabs Scribe v2 |
-| Highlight extraction | LLM via [LiteLLM](https://github.com/BerriAI/litellm) (default: `openai/gpt-5.4-mini`) |
+| Highlight extraction | LLM via [OpenRouter](https://openrouter.ai) (default: `anthropic/claude-sonnet-5.6`) |
 | TTS synthesis | ElevenLabs TTS |
 | Audio assembly | ffmpeg |
 | Orchestration | Plain Python (no framework) |
@@ -60,8 +60,8 @@ cp .env.template .env
 | Variable | Required | Description |
 |----------|----------|-------------|
 | `ELEVENLABS_API_KEY` | Yes | API key for Scribe v2 transcription and TTS synthesis. |
-| `OPENAI_API_KEY` | Yes | OpenAI API key. Read automatically by LiteLLM when `LLM_MODEL` starts with `openai/`. |
-| `LLM_MODEL` | No | LiteLLM model identifier for highlight extraction. Default: `openai/gpt-5.4-mini`. Any LiteLLM-supported model works (e.g. `anthropic/claude-haiku-4-5`). |
+| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for highlight extraction. |
+| `LLM_MODEL` | No | OpenRouter model ID for highlight extraction. Default: `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
 | `ELEVENLABS_VOICE_EN` | No | Voice ID for English output. Built-in fallback exists. |
 | `ELEVENLABS_VOICE_PL` | Yes (for `--lang PL`) | Voice ID for Polish output. No fallback. |
 | `ELEVENLABS_VOICE_DE` | Yes (for `--lang DE`) | Voice ID for German output. No fallback. |
@@ -116,6 +116,8 @@ LOG_LEVEL=DEBUG uv run briefcast "https://www.youtube.com/watch?v=abc123"
 | `Invalid URL` | Non-YouTube URL | Provide a `youtube.com` or `youtu.be` URL |
 | `Download failed` | yt-dlp network error | Check connection; retries automatically |
 | `Quota exceeded` | ElevenLabs free tier exhausted | Wait for reset or upgrade plan |
+| `Extraction failed: OpenRouter answered 401` | Wrong OpenRouter key | Check `OPENROUTER_API_KEY` |
+| `Extraction failed: OpenRouter answered 402` | No OpenRouter credits left | Add credits at openrouter.ai |
 | `TTS failed` | ElevenLabs transient error | Retries automatically; check API status if persistent |
 | `Assembly failed` | ffmpeg encoding error | Verify ffmpeg is installed and up to date |
 | `Unsupported input language` | Podcast not in EN/PL/DE | Only English, Polish, German supported |
