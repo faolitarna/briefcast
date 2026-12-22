@@ -131,9 +131,9 @@ uv sync
 uv run prek install
 ```
 
-Run `uv run prek install` once in each new clone. The checks then run before each commit, and `uv audit` runs before each push.
-
 Includes dev dependencies (`pytest`, linters). Omit `--no-dev` to get them.
+
+Run `uv run prek install` once in each new clone. The checks then run before each commit, and `uv audit` runs before each push.
 
 ### Tests and Linting
 
