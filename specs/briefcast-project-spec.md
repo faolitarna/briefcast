@@ -9,7 +9,7 @@ Long-form podcasts (45+ min) are time-inefficient to consume in full. Briefcast 
 - Structure highlights as titled mini-chapters (max 5) to aid retention
 - Support input in English, Polish, and German
 - Support output in English, Polish, and German independently of input language
-- Stay within ElevenLabs free tier limits; minimise LLM API costs
+- Minimise API costs
 
 ## Non-Goals
 - No web UI
@@ -17,7 +17,7 @@ Long-form podcasts (45+ min) are time-inefficient to consume in full. Briefcast 
 - No real-time or streaming processing
 - No support for non-YouTube URLs (v1)
 - No mobile app
-- No speaker emotion detection or ElevenLabs audio intelligence features (deferred to v2)
+- No speaker emotion detection or audio intelligence features (deferred to v2)
 
 ## System Overview
 ```
@@ -26,7 +26,7 @@ YouTube URL + output language
   → Whisper via OpenRouter (transcription)
   → LLM via OpenRouter (evidence-first highlight extraction + chapter structuring)
   → Translation node (skipped if input language = output language)
-  → ElevenLabs TTS (voice synthesis per chapter)
+  → MAI-Voice-2.1-Flash via OpenRouter (voice synthesis per section)
   → ffmpeg (audio assembly)
   → AAC output (.m4a)
 ```
@@ -38,7 +38,7 @@ YouTube URL + output language
 | Transcriber | Convert audio to transcript | Whisper large-v3-turbo via OpenRouter |
 | Highlight Extractor | Extract supporting quotes, then synthesise actionable insights as titled chapters | LLM via OpenRouter |
 | Translator | Translate chapter text to target language if needed | LLM via OpenRouter |
-| TTS Synthesiser | Convert chapter text to spoken audio | ElevenLabs TTS |
+| TTS Synthesiser | Convert chapter text to spoken audio | MAI-Voice-2.1-Flash via OpenRouter |
 | Audio Assembler | Concatenate chapter audio into single .m4a file | ffmpeg |
 | Orchestrator | Manage pipeline state and step transitions | Plain Python |
 
@@ -59,12 +59,10 @@ YouTube URL + output language
 
 ## Constraints & Assumptions
 - Local setup only — no deployment
-- ElevenLabs free tier character quota applies to TTS
 - LLM API costs minimised — smaller models preferred where quality allows. Model configurable via LLM_MODEL env var (OpenRouter model ID). Default: anthropic/claude-sonnet-5.6 with medium reasoning effort
 - Input podcasts assumed to be publicly accessible via yt-dlp
 - Input audio quality assumed sufficient for Whisper transcription
 - Combined chapter scripts from the extractor must not exceed 1,500 words total (enforced in prompt and validated programmatically)
-- TTS requests must be sent per-chapter, with each request under 2,500 characters, to stay within ElevenLabs per-request limits
 - All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) are cached to `./tmp/` — reused on re-run to avoid redundant API calls during development. `./tmp/` is gitignored
 - Retry and halt behaviour defined in Failure Taxonomy below
 
@@ -92,18 +90,16 @@ The LLM must ground all highlights in actual transcript content. The extraction 
 |-------|-----------|---------|
 | `InvalidURL` | No | Malformed or non-YouTube URL |
 | `DownloadFailed` | Yes | yt-dlp network timeout |
-| `QuotaExceeded` | No | ElevenLabs free tier exhausted |
 | `CompressFailed` | No | ffmpeg cannot read the downloaded audio |
 | `TranscriptionFailed` | Yes | OpenRouter 500 / rate limit during transcription |
 | `TranscriptionTimedOut` | No | Podcast too long for one request; each attempt might be billed |
 | `LLMFailed` | Yes | LLM API 500 / rate limit, or an answer that fails the checks |
 | `RequestRejected` | No | OpenRouter 401 (wrong key) or 402 (no credits) |
-| `TTSFailed` | Yes | ElevenLabs TTS transient error |
+| `TTSFailed` | Yes | OpenRouter 500 / rate limit / timeout during TTS |
 | `AssembleFailed` | No | ffmpeg encoding error (likely a code bug) |
 
 - **Retryable errors** follow the exponential backoff strategy (max 4 attempts, max 2 minutes total wait).
 - **Non-retryable errors** halt the pipeline immediately with a clear error message — no retries, no silent skips.
-- `QuotaExceeded` should be detected proactively where possible (check remaining quota before making a call).
 
 ## Phases
 
@@ -166,13 +162,13 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 - Turn into full package/library 
 
 ## Boundaries
-✅ Always: Process one URL at a time. Check API quotas before making calls. Run tests before committing.  
+✅ Always: Process one URL at a time. Run tests before committing.  
 ⚠️ Ask first: Switching to a paid API tier. Adding input sources beyond YouTube. Adding new output languages.  
 🚫 Never: Store or transmit sensitive user data. Commit API keys or .env files.
 
 ## Open Questions
 - ~~Which LLM model will be used for extraction and translation?~~ Resolved: configurable via LLM_MODEL env var, default anthropic/claude-sonnet-5.6 with medium reasoning
-- ~~Which ElevenLabs voices will be used for each output language (EN / PL / DE)?~~ Resolved: configurable via `ELEVENLABS_VOICE_EN/PL/DE` env vars; EN has hardcoded fallback.
+- ~~Which voices will be used for each output language (EN / PL / DE)?~~ Resolved: Grant (MAI-Voice-2.1-Flash) for all three languages
 
 ## Success Criteria
 - [x] A 45-minute English podcast produces a highlight clip in under 10 minutes of processing time
@@ -185,7 +181,6 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 - [x] Extractor grounds highlights in transcript quotes (evidence-first prompting)
 - [x] Extractor returns `no_highlights` when zero actionable insights are found
 - [x] Combined chapter scripts do not exceed 1,500 words
-- [x] Each TTS request stays under 2,500 characters
 - [x] Intermediate outputs are cached to `./tmp/` and reused on re-run
 - [x] Chapter titles are spoken aloud before each chapter's content
 - [x] 1.5 seconds of silence between chapters
