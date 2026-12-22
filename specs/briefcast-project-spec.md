@@ -23,7 +23,7 @@ Long-form podcasts (45+ min) are time-inefficient to consume in full. Briefcast 
 ```
 YouTube URL + output language
   → yt-dlp (audio download)
-  → ElevenLabs Scribe v2 (transcription)
+  → Whisper via OpenRouter (transcription)
   → LLM via OpenRouter (evidence-first highlight extraction + chapter structuring)
   → Translation node (skipped if input language = output language)
   → ElevenLabs TTS (voice synthesis per chapter)
@@ -35,7 +35,7 @@ YouTube URL + output language
 | Component | Responsibility | Technology |
 |-----------|---------------|------------|
 | Downloader | Fetch audio from YouTube URL | yt-dlp |
-| Transcriber | Convert audio to transcript | ElevenLabs Scribe v2 |
+| Transcriber | Convert audio to transcript | Whisper large-v3-turbo via OpenRouter |
 | Highlight Extractor | Extract supporting quotes, then synthesise actionable insights as titled chapters | LLM via OpenRouter |
 | Translator | Translate chapter text to target language if needed | LLM via OpenRouter |
 | TTS Synthesiser | Convert chapter text to spoken audio | ElevenLabs TTS |
@@ -59,10 +59,10 @@ YouTube URL + output language
 
 ## Constraints & Assumptions
 - Local setup only — no deployment
-- ElevenLabs free tier character quota applies to both Scribe v2 and TTS
+- ElevenLabs free tier character quota applies to TTS
 - LLM API costs minimised — smaller models preferred where quality allows. Model configurable via LLM_MODEL env var (OpenRouter model ID). Default: anthropic/claude-sonnet-5.6 with medium reasoning effort
 - Input podcasts assumed to be publicly accessible via yt-dlp
-- Input audio quality assumed sufficient for Scribe v2 transcription
+- Input audio quality assumed sufficient for Whisper transcription
 - Combined chapter scripts from the extractor must not exceed 1,500 words total (enforced in prompt and validated programmatically)
 - TTS requests must be sent per-chapter, with each request under 2,500 characters, to stay within ElevenLabs per-request limits
 - All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) are cached to `./tmp/` — reused on re-run to avoid redundant API calls during development. `./tmp/` is gitignored
@@ -93,7 +93,9 @@ The LLM must ground all highlights in actual transcript content. The extraction 
 | `InvalidURL` | No | Malformed or non-YouTube URL |
 | `DownloadFailed` | Yes | yt-dlp network timeout |
 | `QuotaExceeded` | No | ElevenLabs free tier exhausted |
-| `TranscriptionFailed` | Yes | ElevenLabs Scribe transient error |
+| `CompressFailed` | No | ffmpeg cannot read the downloaded audio |
+| `TranscriptionFailed` | Yes | OpenRouter 500 / rate limit during transcription |
+| `TranscriptionTimedOut` | No | Podcast too long for one request; each attempt might be billed |
 | `LLMFailed` | Yes | LLM API 500 / rate limit, or an answer that fails the checks |
 | `RequestRejected` | No | OpenRouter 401 (wrong key) or 402 (no credits) |
 | `TTSFailed` | Yes | ElevenLabs TTS transient error |
@@ -155,6 +157,7 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 - Likely approach: map-reduce chunking — split transcript into segments, extract per chunk, merge/deduplicate
 - Alternative: test single-call quality first, only add chunking if needed
 - Token estimation and cost-awareness before LLM calls
+- Transcription sends the whole audio in one request. The provider stops after 60 seconds, which is roughly 75 minutes of audio (estimated from one test), so longer podcasts need the audio split
 - **Prerequisite:** Remove DEV_TRIM and verify baseline quality on full-length podcast
 - **Demo:** 2h podcast → quality highlights without context window or quality issues
 
