@@ -2,7 +2,7 @@ import logging
 import subprocess
 from pathlib import Path
 
-from briefcast.errors import AssembleFailed, BriefcastError, CompressFailed
+from briefcast.errors import AssembleFailed, BriefcastError, CompressFailed, DownloadFailed
 
 logger = logging.getLogger(__name__)
 
@@ -43,9 +43,7 @@ def _build_filter(num_inputs: int) -> str:
     for i in range(num_inputs - 1):
         # asetpts=PTS-STARTPTS resets timestamps after atrim; without it, concat produces gaps.
         filter_parts.append(
-            f"anullsrc=r={_SAMPLE_RATE}:cl=stereo,"
-            f"atrim=duration={_SILENCE_DURATION_SECS},"
-            f"asetpts=PTS-STARTPTS[sil{i}]"
+            f"anullsrc=r={_SAMPLE_RATE}:cl=stereo,atrim=duration={_SILENCE_DURATION_SECS},asetpts=PTS-STARTPTS[sil{i}]"
         )
 
     concat_inputs = ""
@@ -68,7 +66,8 @@ def _run_ffmpeg(args: list[str], error_cls: type[BriefcastError]) -> None:
     logger.debug("ffmpeg command: %s", " ".join(cmd))
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)
+        # S603: safe, because no shell runs, so a video title in a path cannot act as a command.
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)  # noqa: S603
     except subprocess.TimeoutExpired as e:
         raise error_cls(f"ffmpeg timed out after {_FFMPEG_TIMEOUT_SECS}s") from e
     if result.returncode != 0:
@@ -125,3 +124,14 @@ def compress_speech(source_path: Path, output_path: Path) -> None:
         str(output_path),
     ]
     _run_ffmpeg(args, CompressFailed)
+
+
+def trim_audio(source_path: Path, output_path: Path, duration_secs: int) -> None:
+    """Write the first duration_secs of source_path to output_path, without re-encoding."""
+    args = ["-i", str(source_path), "-t", str(duration_secs), "-c", "copy", str(output_path)]
+    try:
+        _run_ffmpeg(args, DownloadFailed)
+    except DownloadFailed:
+        # A stopped ffmpeg leaves a partial file, and the next run would use it as its cache.
+        output_path.unlink(missing_ok=True)
+        raise

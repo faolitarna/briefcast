@@ -51,7 +51,7 @@ def _is_quota_exceeded(error: ApiError) -> bool:
     if isinstance(body, dict):
         detail = body.get("detail", {})
         if isinstance(detail, dict):
-            return detail.get("status") == "quota_exceeded"
+            return bool(detail.get("status") == "quota_exceeded")
     return False
 
 
@@ -96,9 +96,7 @@ def _synthesise_text_to_cached_mp3(
 
     spoken_chars = len(_SSML_TAG_PATTERN.sub("", text))
     if spoken_chars > _MAX_SPOKEN_CHARS_PER_REQUEST:
-        raise TTSFailed(
-            f"{label} is {spoken_chars} spoken chars, exceeds {_MAX_SPOKEN_CHARS_PER_REQUEST} limit"
-        )
+        raise TTSFailed(f"{label} is {spoken_chars} spoken chars, exceeds {_MAX_SPOKEN_CHARS_PER_REQUEST} limit")
 
     logger.debug("TTS synthesising %s (%d chars)", label, spoken_chars)
     _call_tts_api_with_retry(f"<speak>{text}</speak>", cache_path, voice_id)
@@ -121,9 +119,7 @@ def _call_tts_api_with_retry(text: str, output_path: Path, voice_id: str) -> Non
     retry_call(
         _do_call,
         (TTSFailed,),
-        on_retry=lambda attempt, wait, exc: logger.warning(
-            "TTS retrying in %ds (attempt %d): %s", wait, attempt, exc
-        ),
+        on_retry=lambda attempt, wait, exc: logger.warning("TTS retrying in %ds (attempt %d): %s", wait, attempt, exc),
     )
 
 

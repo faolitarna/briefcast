@@ -8,6 +8,7 @@ Design principles used here:
 - tmp_path fixture (built into pytest) for throwaway directories.
 """
 
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -331,3 +332,24 @@ def test_download_audio_accepts_on_progress_param(tmp_path: Path, make_ydl_conte
         result = download_audio(FAKE_URL, work_dir=tmp_path, on_progress=lambda p, s, e: None)
 
     assert result == expected_path
+
+
+def test_trim_timeout_fails_and_leaves_no_partial_file(
+    tmp_path: Path, make_ydl_context: Callable[..., MagicMock]
+) -> None:
+    """The next run must not use a half-trimmed file as its cache."""
+    (tmp_path / "My Video.webm").touch()
+    trimmed_path = tmp_path / "My Video.trim90.webm"
+
+    def stopped_ffmpeg(cmd: list[str], *, timeout: float, **_options: object) -> None:
+        trimmed_path.write_bytes(b"partial")
+        raise subprocess.TimeoutExpired(cmd, timeout)
+
+    with (
+        patch(PATCH_TARGET, return_value=make_ydl_context(title="My Video")),
+        patch("briefcast.tools.ffmpeg.subprocess.run", side_effect=stopped_ffmpeg),
+        pytest.raises(DownloadFailed, match="timed out"),
+    ):
+        download_audio(FAKE_URL, work_dir=tmp_path, trim_seconds=90)
+
+    assert not trimmed_path.exists()

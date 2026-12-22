@@ -15,7 +15,7 @@ class FakeOpenRouter:
     The last answer repeats. `requests` holds the JSON body of each request received.
     """
 
-    answers: list[tuple[int, dict] | Exception] = field(default_factory=list)
+    answers: list[tuple[int, dict[str, Any]] | Exception] = field(default_factory=list)
     requests: list[dict[str, Any]] = field(default_factory=list)
 
     def answer_chat(self, content: str | None, cost: float | None = 0.0042) -> None:

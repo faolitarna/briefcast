@@ -1,13 +1,14 @@
 import logging
 import re
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import yt_dlp
 
 from briefcast.errors import DownloadFailed, InvalidURL
 from briefcast.retry import retry_call
+from briefcast.tools.ffmpeg import trim_audio
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +51,8 @@ def _format_bytes(n: float) -> str:
 
 def _make_progress_hook(
     on_progress: Callable[[float, str, str], None] | None,
-) -> Callable[[dict], None]:
-    def hook(d: dict) -> None:
+) -> Callable[[dict[str, Any]], None]:
+    def hook(d: dict[str, Any]) -> None:
         if d["status"] != "downloading":
             return
         downloaded = d.get("downloaded_bytes") or 0
@@ -82,15 +83,11 @@ def _find_cached(work_dir: Path, title: str) -> Path | None:
 
 
 def _trim_local(src: Path, duration_s: int) -> Path:
-    """Trim audio to duration_s using ffmpeg stream-copy (no re-encoding). Cached by filename suffix."""
+    """Return a copy of src that is trimmed to duration_s. Cached by filename suffix."""
     dest = src.with_stem(src.stem + f".trim{duration_s}")
     if dest.exists():
         return dest
-    subprocess.run(
-        ["ffmpeg", "-i", str(src), "-t", str(duration_s), "-c", "copy", str(dest), "-y"],
-        check=True,
-        capture_output=True,
-    )
+    trim_audio(src, dest, duration_s)
     return dest
 
 
@@ -131,7 +128,7 @@ def download_audio(
         cached = _find_cached(work_dir, title)
         if not cached:
 
-            def _do_download() -> dict | None:
+            def _do_download() -> dict[str, Any] | None:
                 try:
                     return ydl.extract_info(url, download=True)
                 except yt_dlp.utils.DownloadError as e:

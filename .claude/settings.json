@@ -1,12 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(mypy briefcast/tools/retry.py briefcast/tools/llm.py briefcast/tools/youtube.py briefcast/models.py briefcast/tools/highlight_extractor.py briefcast/cli.py)",
-      "Bash(ruff check *)",
-      "Bash(mypy briefcast/errors.py)",
-      "Bash(mypy briefcast/logging_config.py)",
-      "Bash(mypy briefcast/models.py briefcast/cli.py)",
-      "Bash(mypy briefcast/models.py briefcast/cli.py briefcast/tools/elevenlabs.py)"
+      "Bash(ruff check *)"
     ]
   }
 }
