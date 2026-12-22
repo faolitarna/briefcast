@@ -50,5 +50,5 @@ def openrouter_client(retryable_error: type[BriefcastError], timeout_seconds: in
         raise retryable_error(message) from err
     except httpx.TimeoutException as err:
         raise retryable_error(f"OpenRouter did not answer within {timeout_seconds} s") from err
-    except (httpx.TransportError, errors.NoResponseError) as err:
-        raise retryable_error(f"No connection to OpenRouter: {err}") from err
+    except (httpx.RequestError, errors.NoResponseError) as err:
+        raise retryable_error(f"No usable answer from OpenRouter: {err}") from err

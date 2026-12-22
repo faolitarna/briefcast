@@ -107,7 +107,9 @@ def test_refused_request_is_not_retryable(openrouter: FakeOpenRouter, status: in
         call_llm(_PROMPT, _SCHEMA)
 
 
-@pytest.mark.parametrize("failure", [httpx.ReadTimeout("slow"), httpx.ConnectError("down")])
+@pytest.mark.parametrize(
+    "failure", [httpx.ReadTimeout("slow"), httpx.ConnectError("down"), httpx.DecodingError("bad gzip")]
+)
 def test_no_answer_is_retryable(openrouter: FakeOpenRouter, failure: Exception) -> None:
     openrouter.answers.append(failure)
 
