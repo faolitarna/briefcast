@@ -24,6 +24,7 @@ from briefcast.errors import (
     RequestRejected,
     TranscriptionFailed,
     TranscriptionTimedOut,
+    TrimFailed,
     TTSFailed,
 )
 from briefcast.models import AudioSegment, Chapter, ExtractionResult, SpeechResult, TranscriptionResult
@@ -78,6 +79,7 @@ class _StepMocks:
     """Replaces each pipeline step that briefcast.cli imports. A default mock makes its step succeed."""
 
     download_audio: MagicMock = field(default_factory=lambda: MagicMock(return_value=Path("audio.webm")))
+    import_audio: MagicMock = field(default_factory=MagicMock)
     transcribe_audio: MagicMock = field(default_factory=lambda: _transcribe_returning("en"))
     extract_highlights: MagicMock = field(default_factory=_extract_returning_one_chapter)
     synthesise_audio: MagicMock = field(default_factory=lambda: _synthesise_returning_cost(0.0))
@@ -532,3 +534,59 @@ def test_cost_summary_shows_the_cost_of_the_new_speech(cost: float, shown: str) 
     lines, _ = _run_main(["https://youtu.be/abc"], _StepMocks(synthesise_audio=_synthesise_returning_cost(cost)))
 
     assert any(shown in line for line in lines)
+
+
+# ---------------------------------------------------------------------------
+# Audio file as input
+# ---------------------------------------------------------------------------
+
+
+def _import_returning_a_copy() -> MagicMock:
+    return MagicMock(return_value=Path("podcast.mp3"))
+
+
+def test_audio_file_is_used_without_a_download(tmp_path: Path) -> None:
+    source = tmp_path / "podcast.mp3"
+    source.write_bytes(b"audio")
+    steps = _StepMocks(import_audio=_import_returning_a_copy())
+
+    _, code = _run_main([str(source), "--trim", "90"], steps)
+
+    assert code is None
+    steps.download_audio.assert_not_called()
+    assert steps.import_audio.call_args.args[0] == source
+    assert steps.import_audio.call_args.kwargs["trim_seconds"] == 90
+    steps.transcribe_audio.assert_called_once_with(Path("podcast.mp3"))
+
+
+def test_changed_audio_file_gets_a_new_work_folder(tmp_path: Path) -> None:
+    """The old transcript must not be used for new audio with the same file name."""
+    source = tmp_path / "podcast.mp3"
+    steps = _StepMocks(import_audio=_import_returning_a_copy())
+
+    for content in (b"first episode", b"second episode"):
+        source.write_bytes(content)
+        _run_main([str(source)], steps)
+
+    first_folder, second_folder = [call.args[1] for call in steps.import_audio.call_args_list]
+    assert first_folder != second_folder
+
+
+def test_missing_audio_file_prints_the_path_and_exits_1() -> None:
+    lines, code = _run_main(["no-such-podcast.mp3"])
+
+    assert code == 1
+    assert any("File not found: no-such-podcast.mp3" in line for line in lines)
+
+
+def test_failed_trim_of_an_audio_file_prints_the_reason_and_exits_1(tmp_path: Path) -> None:
+    source = tmp_path / "podcast.mp3"
+    source.write_bytes(b"audio")
+
+    lines, code = _run_main(
+        [str(source), "--trim", "90"],
+        _StepMocks(import_audio=MagicMock(side_effect=TrimFailed("ffmpeg exited 1"))),
+    )
+
+    assert code == 1
+    assert any("Trim failed: ffmpeg exited 1" in line for line in lines)

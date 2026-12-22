@@ -220,3 +220,15 @@ def test_compress_speech_raises_compress_failed_with_the_ffmpeg_error(tmp_path: 
     with patch(PATCH_SUBPROCESS, return_value=failed):
         with pytest.raises(CompressFailed, match="invalid data"):
             compress_speech(tmp_path / "podcast.webm", tmp_path / "speech.mp3")
+
+
+def test_missing_ffmpeg_raises_the_error_of_the_step(tmp_path: Path) -> None:
+    """Python raises FileNotFoundError when the ffmpeg program is not installed."""
+    from briefcast.errors import CompressFailed
+    from briefcast.tools.ffmpeg import compress_speech
+
+    with (
+        patch(PATCH_SUBPROCESS, side_effect=FileNotFoundError(2, "No such file or directory", "ffmpeg")),
+        pytest.raises(CompressFailed, match="ffmpeg is not installed"),
+    ):
+        compress_speech(tmp_path / "podcast.webm", tmp_path / "speech.mp3")

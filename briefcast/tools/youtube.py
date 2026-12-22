@@ -82,13 +82,22 @@ def _find_cached(work_dir: Path, title: str) -> Path | None:
     return None
 
 
-def _trim_local(src: Path, duration_s: int) -> Path:
-    """Return a copy of src that is trimmed to duration_s. Cached by filename suffix."""
-    dest = src.with_stem(src.stem + f".trim{duration_s}")
-    if dest.exists():
-        return dest
-    trim_audio(src, dest, duration_s)
-    return dest
+def _extract_info(ydl: yt_dlp.YoutubeDL, url: str, *, download: bool) -> dict[str, Any] | None:
+    """Look up the video, and also download it if download is true. Retries when yt-dlp fails."""
+
+    def _attempt() -> dict[str, Any] | None:
+        try:
+            return ydl.extract_info(url, download=download)
+        except yt_dlp.utils.DownloadError as e:
+            raise DownloadFailed(str(e)) from e
+
+    return retry_call(
+        _attempt,
+        (DownloadFailed,),
+        on_retry=lambda attempt, wait, exc: logger.warning(
+            "download retrying in %ds (attempt %d): %s", wait, attempt, exc
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -120,32 +129,19 @@ def download_audio(
     }
 
     with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-        info = ydl.extract_info(url, download=False)
+        info = _extract_info(ydl, url, download=False)
         if info is None:
             raise DownloadFailed(f"Could not retrieve video info for: {url}")
 
         title = info.get("title") or ""
         cached = _find_cached(work_dir, title)
         if not cached:
-
-            def _do_download() -> dict[str, Any] | None:
-                try:
-                    return ydl.extract_info(url, download=True)
-                except yt_dlp.utils.DownloadError as e:
-                    raise DownloadFailed(str(e)) from e
-
-            info = retry_call(
-                _do_download,
-                (DownloadFailed,),
-                on_retry=lambda attempt, wait, exc: logger.warning(
-                    "download retrying in %ds (attempt %d): %s", wait, attempt, exc
-                ),
-            )
+            info = _extract_info(ydl, url, download=True)
             if info is None:
                 raise DownloadFailed(f"Download failed for: {url}")
             cached = Path(ydl.prepare_filename(info))
 
     if trim_seconds is not None:
-        return _trim_local(cached, trim_seconds)
+        return trim_audio(cached, trim_seconds)
 
     return cached
