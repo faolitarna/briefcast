@@ -11,7 +11,7 @@ class LLMResult:
 
 @dataclass
 class TranscriptionResult:
-    """Result of transcription: raw data dict and estimated cost."""
+    """Result of transcription: transcript data and the cost that OpenRouter reports."""
 
     data: dict
     cost: float

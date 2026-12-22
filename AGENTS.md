@@ -4,7 +4,7 @@ Audio highlight reel generator from YouTube podcasts. See `specs/briefcast-proje
 
 ## Tech stack
 
-Python 3.12+, ElevenLabs (transcription + TTS), OpenRouter SDK (LLM), yt-dlp, ffmpeg
+Python 3.12+, ElevenLabs (TTS), OpenRouter SDK (transcription + LLM), yt-dlp, ffmpeg
 
 ## Development
 
@@ -26,7 +26,7 @@ output/             # Generated audio files (gitignored)
 
 ### Tier split
 - Tier 0 — deterministic code (parsing, validation, data models)
-- Tier 1 — deterministic + tool calls (external I/O: yt-dlp, ElevenLabs, ffmpeg)
+- Tier 1 — deterministic + tool calls (external I/O: yt-dlp, Whisper via OpenRouter, ElevenLabs, ffmpeg)
 - Tier 2 — LLM reasoning (highlight extraction, translation via OpenRouter)
 
 ### Layer boundaries
@@ -34,6 +34,7 @@ output/             # Generated audio files (gitignored)
 - `briefcast/tools/` — all external I/O (one file per service)
 - `briefcast/models.py` — dataclasses / structured data
 - No LLM calls outside `briefcast/tools/llm.py`
+- No transcription calls outside `briefcast/tools/transcription.py`
 - `briefcast/tools/openrouter.py` holds the shared OpenRouter client and its error handling
 - No ElevenLabs calls outside `briefcast/tools/elevenlabs.py`
 - No ffmpeg calls outside `briefcast/tools/ffmpeg.py`

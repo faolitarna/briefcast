@@ -1,5 +1,3 @@
-import base64
-import json
 import logging
 import os
 import re
@@ -9,10 +7,9 @@ from pathlib import Path
 
 from elevenlabs import ElevenLabs
 from elevenlabs.core import ApiError
-from elevenlabs.types.export_options import ExportOptions_SegmentedJson, ExportOptions_Srt
 
-from briefcast.errors import QuotaExceeded, TranscriptionFailed, TTSFailed
-from briefcast.models import AudioSegment, TranscriptionResult
+from briefcast.errors import QuotaExceeded, TTSFailed
+from briefcast.models import AudioSegment
 from briefcast.retry import retry_call
 
 logger = logging.getLogger(__name__)
@@ -23,10 +20,6 @@ logger = logging.getLogger(__name__)
 
 _client: ElevenLabs | None = None
 
-# Scribe v2 (non-realtime) pricing. Override via ELEVENLABS_SCRIBE_COST_PER_HOUR env var.
-# Check current rate at elevenlabs.io/pricing/api — see README for details.
-_SCRIBE_COST_PER_HOUR_DEFAULT = 0.22
-
 # EN has a known-good free-tier voice. PL/DE require user to pick a voice via env var
 # because free-tier multilingual voices vary by account.
 _DEFAULT_VOICE_IDS: dict[str, str] = {"EN": "Z3R5wn05IrDiVCyEkUrK"}
@@ -35,11 +28,6 @@ _TTS_MODEL_ID = "eleven_multilingual_v2"
 
 # ElevenLabs per-request character limit (spoken text only; SSML tags excluded).
 _MAX_SPOKEN_CHARS_PER_REQUEST = 2500
-
-_FORMAT_EXTENSIONS = {
-    "srt": ".srt",
-    "segmented_json": ".segments.json",
-}
 
 _SSML_TAG_PATTERN = re.compile(r"<[^>]+>")
 
@@ -75,8 +63,8 @@ def _translate_api_errors(error_cls: type[Exception]) -> Generator[None]:
     (non-retryable). Other API errors and network issues raise error_cls (retryable).
 
     Usage:
-        with _translate_api_errors(TranscriptionFailed):
-            result = client.speech_to_text.convert(...)
+        with _translate_api_errors(TTSFailed):
+            audio = client.text_to_speech.convert(...)
     """
     try:
         yield
@@ -93,30 +81,6 @@ def _resolve_voice_id(lang: str) -> str:
     if not voice_id:
         raise TTSFailed(f"No voice ID configured for lang={lang}. Set ELEVENLABS_VOICE_{lang} env var.")
     return voice_id
-
-
-def _extract_additional_formats(data: dict, transcript_path: Path) -> None:
-    """Write additional_formats (SRT, segmented JSON) to separate files."""
-    formats = data.get("additional_formats")
-    if not formats:
-        return
-
-    stem = transcript_path.name.removesuffix(".transcript.json")
-    parent = transcript_path.parent
-
-    for fmt in formats:
-        ext = _FORMAT_EXTENSIONS.get(fmt.get("requested_format", ""))
-        if ext is None:
-            continue
-
-        content = fmt.get("content", "")
-        if fmt.get("is_base_64_encoded"):
-            content = base64.b64decode(content).decode()
-
-        if isinstance(content, (dict, list)):
-            content = json.dumps(content, ensure_ascii=False, indent=2)
-
-        (parent / f"{stem}{ext}").write_text(content)
 
 
 def _synthesise_text_to_cached_mp3(
@@ -181,53 +145,6 @@ def check_quota(estimated_chars: int) -> None:
     remaining = sub.character_limit - sub.character_count
     if estimated_chars > remaining:
         raise QuotaExceeded(f"Insufficient ElevenLabs quota: {remaining} available, {estimated_chars} needed")
-
-
-def transcribe_audio(audio_path: str | Path) -> TranscriptionResult:
-    """Transcribe audio using ElevenLabs Scribe v2.
-
-    Returns TranscriptionResult with word-level timestamps/diarization and estimated cost.
-    Caches result to ./tmp/<stem>.transcript.json — reused on re-run.
-    """
-    cache_path = Path(audio_path).with_suffix(".transcript.json")
-
-    if cache_path.exists():
-        data = json.loads(cache_path.read_text())
-        _extract_additional_formats(data, cache_path)
-        return TranscriptionResult(data=data, cost=0.0)
-
-    client = _get_client()
-
-    def _do_call() -> dict:
-        with _translate_api_errors(TranscriptionFailed):
-            with open(audio_path, "rb") as f:
-                result = client.speech_to_text.convert(
-                    file=f,
-                    model_id="scribe_v2",
-                    timestamps_granularity="word",
-                    diarize=True,
-                    # TODO: hardcoded formats — consider making configurable if needs vary
-                    additional_formats=[ExportOptions_Srt(), ExportOptions_SegmentedJson()],
-                )
-            return result.model_dump()
-
-    data = retry_call(
-        _do_call,
-        (TranscriptionFailed,),
-        on_retry=lambda attempt, wait, exc: logger.warning(
-            "transcribe retrying in %ds (attempt %d): %s", wait, attempt, exc
-        ),
-    )
-    cache_path.write_text(json.dumps(data, ensure_ascii=False))
-    _extract_additional_formats(data, cache_path)
-
-    duration_secs = data.get("audio_duration_secs") or 0.0
-    scribe_cost_per_hour = float(os.environ.get("ELEVENLABS_SCRIBE_COST_PER_HOUR", _SCRIBE_COST_PER_HOUR_DEFAULT))
-    # TODO: cost calculation mixes pricing logic with transcription — consider extracting
-    cost = duration_secs / 3600 * scribe_cost_per_hour
-    logger.info("Transcription: %.1fs audio, ~$%.4f (Scribe v2 @ $%.2f/hr)", duration_secs, cost, scribe_cost_per_hour)
-
-    return TranscriptionResult(data=data, cost=cost)
 
 
 def synthesise_audio(

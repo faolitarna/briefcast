@@ -5,7 +5,7 @@ Generates short audio highlight reels from YouTube podcasts. Given a URL, produc
 ## How It Works
 
 1. **Download** — fetches audio from YouTube via yt-dlp
-2. **Transcribe** — converts audio to text using ElevenLabs Scribe v2 (language auto-detected)
+2. **Transcribe** — converts audio to text using Whisper large-v3-turbo via OpenRouter (language auto-detected)
 3. **Extract** — LLM identifies actionable insights grounded in transcript quotes, structures them as an overview, up to 5 titled chapters, and a closing. Translates inline if output language differs from source
 4. **Synthesise** — ElevenLabs TTS renders each section to speech
 5. **Assemble** — ffmpeg concatenates sections with silence gaps, normalises loudness, encodes to AAC
@@ -17,7 +17,7 @@ flowchart TD
     IN(["YouTube URL + --lang"])
 
     DL["yt-dlp\ndownload audio"]
-    TR["ElevenLabs Scribe v2\ntranscribe"]
+    TR["Whisper via OpenRouter\ntranscribe"]
     EX["LLM via OpenRouter\nextract highlights"]
     TTS["ElevenLabs TTS\nsynthesise speech"]
     ASM["ffmpeg\nassemble .m4a"]
@@ -35,7 +35,7 @@ flowchart TD
 | Component | Technology |
 |-----------|-----------|
 | Audio download | [yt-dlp](https://github.com/yt-dlp/yt-dlp) |
-| Transcription | ElevenLabs Scribe v2 |
+| Transcription | Whisper via [OpenRouter](https://openrouter.ai) (`openai/whisper-large-v3-turbo`) |
 | Highlight extraction | LLM via [OpenRouter](https://openrouter.ai) (default: `anthropic/claude-sonnet-5.6`) |
 | TTS synthesis | ElevenLabs TTS |
 | Audio assembly | ffmpeg |
@@ -59,14 +59,13 @@ cp .env.template .env
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `ELEVENLABS_API_KEY` | Yes | API key for Scribe v2 transcription and TTS synthesis. |
-| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for highlight extraction. |
+| `ELEVENLABS_API_KEY` | Yes | API key for TTS synthesis. |
+| `OPENROUTER_API_KEY` | Yes | OpenRouter API key for transcription and highlight extraction. |
 | `LLM_MODEL` | No | OpenRouter model ID for highlight extraction. Default: `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
 | `ELEVENLABS_VOICE_EN` | No | Voice ID for English output. Built-in fallback exists. |
 | `ELEVENLABS_VOICE_PL` | Yes (for `--lang PL`) | Voice ID for Polish output. No fallback. |
 | `ELEVENLABS_VOICE_DE` | Yes (for `--lang DE`) | Voice ID for German output. No fallback. |
 | `ELEVENLABS_COST_PER_1K_CHARS` | No | USD per 1,000 TTS characters for cost estimates in logs. Default: `0.30`. |
-| `ELEVENLABS_SCRIBE_COST_PER_HOUR` | No | USD per hour of transcribed audio for cost estimates in logs. Default: `0.22`. |
 | `LOG_LEVEL` | No | Log verbosity: `DEBUG`, `INFO` (default), `WARNING`, `ERROR`. |
 
 ### Install and Run
@@ -116,8 +115,9 @@ LOG_LEVEL=DEBUG uv run briefcast "https://www.youtube.com/watch?v=abc123"
 | `Invalid URL` | Non-YouTube URL | Provide a `youtube.com` or `youtu.be` URL |
 | `Download failed` | yt-dlp network error | Check connection; retries automatically |
 | `Quota exceeded` | ElevenLabs free tier exhausted | Wait for reset or upgrade plan |
-| `Extraction failed: OpenRouter answered 401` | Wrong OpenRouter key | Check `OPENROUTER_API_KEY` |
-| `Extraction failed: OpenRouter answered 402` | No OpenRouter credits left | Add credits at openrouter.ai |
+| `Transcription failed` or `Extraction failed`, with `OpenRouter answered 401` | Wrong OpenRouter key | Check `OPENROUTER_API_KEY` |
+| `Transcription failed` or `Extraction failed`, with `OpenRouter answered 402` | No OpenRouter credits left | Add credits at openrouter.ai |
+| `Transcription timed out` | The podcast may be too long: the limit is roughly 75 minutes, estimated from one test | Use a shorter podcast, or `--trim` |
 | `TTS failed` | ElevenLabs transient error | Retries automatically; check API status if persistent |
 | `Assembly failed` | ffmpeg encoding error | Verify ffmpeg is installed and up to date |
 | `Unsupported input language` | Podcast not in EN/PL/DE | Only English, Polish, German supported |

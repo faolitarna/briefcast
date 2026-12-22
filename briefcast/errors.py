@@ -10,8 +10,16 @@ class DownloadFailed(BriefcastError):
     """yt-dlp download error — retryable."""
 
 
+class CompressFailed(BriefcastError):
+    """ffmpeg could not compress the audio for transcription — non-retryable."""
+
+
 class TranscriptionFailed(BriefcastError):
-    """ElevenLabs Scribe transient error — retryable."""
+    """Transcription API error — retryable."""
+
+
+class TranscriptionTimedOut(BriefcastError):
+    """The podcast may be too long for one request — non-retryable, because each attempt might be billed."""
 
 
 class QuotaExceeded(BriefcastError):
