@@ -28,13 +28,12 @@ output/
 # Dev cache (intermediate pipeline artifacts)
 tmp/
 
-# Claude Code skills (remotely sourced — see README for install instructions)
+# Claude Code skills (remotely sourced)
 # check-spec is a custom skill and is committed; all others are remote-sourced
 .claude/skills/*
 !.claude/skills/check-spec
 
-# Agent skills (remotely sourced via `npx skills` — see README for install instructions)
-# skills-lock.json is committed; skill files are reinstalled from it
+# Agent skills (remotely sourced)
 .agents/skills/
 
 # uv — uv.lock is committed (app, not library — pins exact versions for reproducibility)

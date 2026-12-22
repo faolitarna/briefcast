@@ -35,7 +35,7 @@ class RequestRejected(BriefcastError):
 
 
 class NoHighlightsFound(BriefcastError):
-    """Zero actionable insights found in transcript — non-retryable."""
+    """The transcript has no highlights — non-retryable."""
 
 
 class TTSFailed(BriefcastError):

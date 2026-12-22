@@ -1,0 +1,104 @@
+# Setup and usage
+
+This document explains how to install Briefcast, run it and fix common errors.
+
+## Setup
+
+You need [uv](https://docs.astral.sh/uv/), [ffmpeg](https://ffmpeg.org/download.html)
+and an [OpenRouter](https://openrouter.ai) API key.
+
+1. Install Python and the dependencies:
+
+   ```bash
+   uv sync
+   ```
+
+2. Create your settings file:
+
+   ```bash
+   cp .env.template .env
+   ```
+
+3. Add your OpenRouter key to `.env`. Git ignores this file.
+
+## Usage
+
+Give Briefcast an audio file or a YouTube address:
+
+```bash
+uv run briefcast podcast.mp3
+uv run briefcast "https://www.youtube.com/watch?v=<video-id>"
+```
+
+Use only audio that you have the right to download and process. YouTube's
+[terms](https://www.youtube.com/t/terms) restrict downloads.
+
+| Option | Effect |
+|---|---|
+| `--lang EN`, `--lang PL` or `--lang DE` | Sets the language of the summary. The default is the language of the podcast. |
+| `--trim SECONDS` | Uses only the start of the podcast. This makes a test cheaper. |
+
+The line that starts with `Done:` shows the path of the summary. The line that
+starts with `Cost summary` shows the cost.
+
+### Saved results
+
+Briefcast saves the result of each step in `tmp/`, in one folder for each
+podcast. A second run uses these files and does not pay again. To repeat a
+step, delete its file and the files of all later steps. Repeating a paid step costs money.
+
+Briefcast knows an audio file by its content. A renamed file uses the saved
+results, and a changed file starts again.
+
+### Settings
+
+`.env` holds the settings.
+
+| Variable | Required | Meaning |
+|---|---|---|
+| `OPENROUTER_API_KEY` | Yes | The key for transcription, summary and speech. |
+| `LLM_MODEL` | No | The OpenRouter ID of the summary model. The default is `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
+| `LOG_LEVEL` | No | `DEBUG`, `INFO` (the default), `WARNING` or `ERROR`. |
+
+### Output
+
+The summary is an `.m4a` file (AAC-LC, 128 kbit/s, 44.1 kHz) with a loudness of
+about −16 LUFS. It has an overview, one to five chapters and a closing, with a
+pause of 1.5 seconds between the parts and after each chapter title.
+
+## Errors
+
+| Error | Cause | Solution |
+|---|---|---|
+| `File not found` | The path is wrong, or a web address has no `https://`. | Correct the path or the address. |
+| `Invalid URL` | The address is not a YouTube address. | Use a YouTube address or an audio file. |
+| `Download failed` | YouTube or the network did not answer, or the video ID is wrong. Briefcast has already tried four times. | Check the address and your connection. If other videos also fail, update yt-dlp with `uv lock --upgrade-package yt-dlp`. |
+| `ffmpeg is not installed` | Briefcast cannot find ffmpeg. | Install ffmpeg. |
+| `OPENROUTER_API_KEY is not set` | `.env` has no key. | Add the key. |
+| `OpenRouter answered 401` | The key is wrong. | Correct the key. |
+| `OpenRouter answered 402` | Your OpenRouter account has no credits. | Add credits. |
+| `OpenRouter answered` 429, 500 or a higher number | OpenRouter has a temporary problem. Briefcast has already tried four times. | Run the same command again later. |
+| `Transcription timed out` | The podcast can be too long. The limit is roughly 75 minutes, estimated from one test. | Use a shorter podcast, or `--trim`. |
+| `Assembly failed` | ffmpeg could not make the audio file. | Read the ffmpeg message after the error, and update ffmpeg. |
+| `Unsupported input language` | The podcast is not in English, Polish or German. | Use another podcast. |
+
+## Development
+
+Turn on the git hooks once in each clone:
+
+```bash
+uv run prek install
+```
+
+The hooks run `./run-code-checks` and a check for private keys before each
+commit. They run `uv audit` before each push. To run all checks yourself:
+
+```bash
+./run-code-checks
+```
+
+To run one test file:
+
+```bash
+uv run pytest tests/test_highlight_extractor.py -x
+```

@@ -1,12 +1,14 @@
 [build-system]
-requires = ["setuptools>=75.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "briefcast"
 version = "0.1.0"
-description = "Audio highlight reel generator from YouTube podcasts"
+description = "Turns long podcasts into short audio summaries in English, Polish or German"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28",
