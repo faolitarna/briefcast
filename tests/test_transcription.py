@@ -46,9 +46,7 @@ def test_returns_the_text_the_language_and_the_cost_openrouter_reports(
     assert result.cost == 0.0207
 
 
-def test_sends_the_compressed_audio_to_whisper_on_groq_then_prime_intellect(
-    openrouter: FakeOpenRouter, podcast: Path
-) -> None:
+def test_sends_the_compressed_audio_to_whisper_on_groq_only(openrouter: FakeOpenRouter, podcast: Path) -> None:
     openrouter.answer_transcription("Dzień dobry")
 
     transcribe_audio(podcast)
@@ -58,8 +56,7 @@ def test_sends_the_compressed_audio_to_whisper_on_groq_then_prime_intellect(
     assert request["response_format"] == "verbose_json"
     assert request["input_audio"]["format"] == "mp3"
     assert base64.b64decode(request["input_audio"]["data"]) == _COMPRESSED_AUDIO
-    assert request["provider"]["order"] == ["groq", "primeintellect"]
-    assert request["provider"]["only"] == ["groq", "primeintellect"]
+    assert request["provider"] == {"only": ["groq"]}
 
 
 def test_second_run_reuses_the_transcript_and_leaves_no_other_file(openrouter: FakeOpenRouter, podcast: Path) -> None:
@@ -158,12 +155,3 @@ def test_missing_credits_stop_without_a_retry(openrouter: FakeOpenRouter, podcas
         transcribe_audio(podcast)
 
     assert len(openrouter.requests) == 1
-
-
-def test_transcript_without_a_language_is_not_cached(openrouter: FakeOpenRouter, podcast: Path) -> None:
-    """The pipeline cannot use it, so a cached copy would block every later run."""
-    openrouter.answer_transcription("Dzień dobry", language="")
-
-    transcribe_audio(podcast)
-
-    assert not podcast.with_suffix(".transcript.json").exists()

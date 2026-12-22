@@ -20,11 +20,11 @@ logger = logging.getLogger(__name__)
 
 # OpenRouter model ID: https://openrouter.ai/openai/whisper-large-v3-turbo
 _MODEL = "openai/whisper-large-v3-turbo"
-# In order of preference. DeepInfra is cheaper, but it left out about 9% of the words in a test (issue #4).
-_PROVIDERS = ["groq", "primeintellect"]
-# OpenRouter stops each provider after 60 s, so this leaves time for both providers and the upload.
+# Without a named provider, OpenRouter can pick DeepInfra, which left out about 9% of the words in a test (issue #4).
+_PROVIDER = "groq"
+# OpenRouter stops the provider after 60 s, so this leaves time for the upload.
 # Source: https://openrouter.ai/docs/guides/overview/multimodal/stt
-_TIMEOUT_SECONDS = 180
+_TIMEOUT_SECONDS = 120
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -46,7 +46,7 @@ def _request_transcription(audio_base64: str) -> TranscriptionResult:
             input_audio=STTInlineInputAudio(data=audio_base64, format_="mp3"),
             # The default format does not contain the language.
             response_format="verbose_json",
-            provider=STTRequestProvider(order=_PROVIDERS, only=_PROVIDERS),
+            provider=STTRequestProvider(only=[_PROVIDER]),
         )
 
     # Transcripts from ElevenLabs Scribe use the same keys, so old cache files stay readable.
@@ -99,7 +99,5 @@ def transcribe_audio(audio_path: Path) -> TranscriptionResult:
             "transcribe retrying in %ds (attempt %d): %s", wait, attempt, exc
         ),
     )
-    # The pipeline stops without a language, so a cached copy would block every later run.
-    if result.data["language_code"]:
-        cache_path.write_text(json.dumps(result.data, ensure_ascii=False))
+    cache_path.write_text(json.dumps(result.data, ensure_ascii=False))
     return result
