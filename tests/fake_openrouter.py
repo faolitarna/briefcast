@@ -11,11 +11,11 @@ import httpx
 class FakeOpenRouter:
     """Stands in for the OpenRouter server: the real SDK runs against it.
 
-    `answers` holds the next answers in order: (status, JSON body), or an exception to raise.
+    `answers` holds the next answers in order: (status, JSON or audio body), or an exception to raise.
     The last answer repeats. `requests` holds the JSON body of each request received.
     """
 
-    answers: list[tuple[int, dict[str, Any]] | Exception] = field(default_factory=list)
+    answers: list[tuple[int, dict[str, Any] | bytes] | Exception] = field(default_factory=list)
     requests: list[dict[str, Any]] = field(default_factory=list)
 
     def answer_chat(self, content: str | None, cost: float | None = 0.0042) -> None:
@@ -40,6 +40,10 @@ class FakeOpenRouter:
         body = {"text": text, "task": "transcribe", "language": language, "duration": 1860.0, "usage": usage}
         self.answers.append((200, body))
 
+    def answer_speech(self, audio: bytes) -> None:
+        """Add a speech answer: the audio is the whole body."""
+        self.answers.append((200, audio))
+
     def answer_error(self, status: int, message: str) -> None:
         self.answers.append((status, {"error": {"code": status, "message": message}}))
 
@@ -49,4 +53,6 @@ class FakeOpenRouter:
         if isinstance(answer, Exception):
             raise answer
         status, body = answer
+        if isinstance(body, bytes):
+            return httpx.Response(status, content=body, headers={"content-type": "audio/mpeg"}, request=request)
         return httpx.Response(status, json=body, request=request)

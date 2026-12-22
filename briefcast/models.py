@@ -1,4 +1,5 @@
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 
@@ -24,6 +25,14 @@ class AudioSegment:
 
     text: str
     cache_name: str
+
+
+@dataclass
+class SpeechResult:
+    """The audio files of a run, in order, and the estimated cost of those that this run made."""
+
+    audio_paths: list[Path]
+    cost: float
 
 
 @dataclass
