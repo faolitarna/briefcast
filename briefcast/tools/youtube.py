@@ -1,6 +1,5 @@
 import logging
 import re
-import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -9,6 +8,7 @@ import yt_dlp
 
 from briefcast.errors import DownloadFailed, InvalidURL
 from briefcast.retry import retry_call
+from briefcast.tools.ffmpeg import trim_audio
 
 logger = logging.getLogger(__name__)
 
@@ -83,17 +83,11 @@ def _find_cached(work_dir: Path, title: str) -> Path | None:
 
 
 def _trim_local(src: Path, duration_s: int) -> Path:
-    """Trim audio to duration_s using ffmpeg stream-copy (no re-encoding). Cached by filename suffix."""
+    """Return a copy of src that is trimmed to duration_s. Cached by filename suffix."""
     dest = src.with_stem(src.stem + f".trim{duration_s}")
     if dest.exists():
         return dest
-    # S603: safe, because no shell runs, so a video title in a path cannot act as a command.
-    # S607: the install location of ffmpeg differs between computers, so PATH must find it.
-    subprocess.run(  # noqa: S603
-        ["ffmpeg", "-i", str(src), "-t", str(duration_s), "-c", "copy", str(dest), "-y"],  # noqa: S607
-        check=True,
-        capture_output=True,
-    )
+    trim_audio(src, dest, duration_s)
     return dest
 
 

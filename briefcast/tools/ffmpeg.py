@@ -2,7 +2,7 @@ import logging
 import subprocess
 from pathlib import Path
 
-from briefcast.errors import AssembleFailed, BriefcastError, CompressFailed
+from briefcast.errors import AssembleFailed, BriefcastError, CompressFailed, DownloadFailed
 
 logger = logging.getLogger(__name__)
 
@@ -124,3 +124,14 @@ def compress_speech(source_path: Path, output_path: Path) -> None:
         str(output_path),
     ]
     _run_ffmpeg(args, CompressFailed)
+
+
+def trim_audio(source_path: Path, output_path: Path, duration_secs: int) -> None:
+    """Write the first duration_secs of source_path to output_path, without re-encoding."""
+    args = ["-i", str(source_path), "-t", str(duration_secs), "-c", "copy", str(output_path)]
+    try:
+        _run_ffmpeg(args, DownloadFailed)
+    except DownloadFailed:
+        # A stopped ffmpeg leaves a partial file, and the next run would use it as its cache.
+        output_path.unlink(missing_ok=True)
+        raise

@@ -7,7 +7,7 @@ class InvalidURL(BriefcastError, ValueError):
 
 
 class DownloadFailed(BriefcastError):
-    """yt-dlp download error — retryable."""
+    """yt-dlp download error — retryable. Also a failed trim of the downloaded audio, which is not retried."""
 
 
 class CompressFailed(BriefcastError):
