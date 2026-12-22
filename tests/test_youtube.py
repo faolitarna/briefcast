@@ -15,7 +15,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from briefcast.errors import DownloadFailed, InvalidURL
+from briefcast.errors import DownloadFailed, InvalidURL, TrimFailed
 from briefcast.tools.youtube import _find_cached, download_audio
 
 # ---------------------------------------------------------------------------
@@ -226,11 +226,50 @@ def test_download_retries_on_failure_and_succeeds(tmp_path: Path, make_ydl_conte
     assert result == expected_path
 
 
+def test_metadata_lookup_retries_on_failure_and_succeeds(
+    tmp_path: Path, make_ydl_context: Callable[..., MagicMock]
+) -> None:
+    """The lookup before the download needs the network too, so it gets the same retries."""
+    import yt_dlp
+
+    expected_path = tmp_path / "My Video.webm"
+    ctx = make_ydl_context(title="My Video", filename=str(expected_path))
+    ctx.extract_info.side_effect = [
+        yt_dlp.utils.DownloadError("connection refused"),  # metadata attempt 1
+        {"title": "My Video"},  # metadata attempt 2
+        {"title": "My Video"},  # download
+    ]
+
+    with (
+        patch(PATCH_TARGET, return_value=ctx),
+        patch("briefcast.retry.time.sleep"),
+    ):
+        result = download_audio(FAKE_URL, work_dir=tmp_path)
+
+    assert result == expected_path
+
+
+def test_raises_download_failed_when_metadata_lookup_keeps_failing(
+    tmp_path: Path, make_ydl_context: Callable[..., MagicMock]
+) -> None:
+    import yt_dlp
+
+    ctx = make_ydl_context()
+    ctx.extract_info.side_effect = yt_dlp.utils.DownloadError("connection refused")
+
+    with (
+        patch(PATCH_TARGET, return_value=ctx),
+        patch("briefcast.retry.time.sleep"),
+        pytest.raises(DownloadFailed, match="connection refused"),
+    ):
+        download_audio(FAKE_URL, work_dir=tmp_path)
+
+
 # --- trim_seconds ---
 
 
 def test_trim_seconds_trims_to_given_duration(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
-    """trim_seconds=90 calls _trim_local with 90."""
+    """trim_seconds=90 calls trim_audio with 90."""
     from unittest.mock import patch as _patch
 
     expected_path = tmp_path / "My Video.webm"
@@ -240,7 +279,7 @@ def test_trim_seconds_trims_to_given_duration(tmp_path: Path, make_ydl_context: 
 
     with (
         patch(PATCH_TARGET, return_value=ctx),
-        _patch("briefcast.tools.youtube._trim_local", return_value=trimmed_path) as mock_trim,
+        _patch("briefcast.tools.youtube.trim_audio", return_value=trimmed_path) as mock_trim,
     ):
         result = download_audio(FAKE_URL, work_dir=tmp_path, trim_seconds=90)
 
@@ -249,7 +288,7 @@ def test_trim_seconds_trims_to_given_duration(tmp_path: Path, make_ydl_context: 
 
 
 def test_no_trim_by_default(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
-    """Without trim_seconds, _trim_local is never called."""
+    """Without trim_seconds, trim_audio is never called."""
     from unittest.mock import patch as _patch
 
     expected_path = tmp_path / "My Video.webm"
@@ -258,7 +297,7 @@ def test_no_trim_by_default(tmp_path: Path, make_ydl_context: Callable[..., Magi
 
     with (
         patch(PATCH_TARGET, return_value=ctx),
-        _patch("briefcast.tools.youtube._trim_local") as mock_trim,
+        _patch("briefcast.tools.youtube.trim_audio") as mock_trim,
     ):
         download_audio(FAKE_URL, work_dir=tmp_path)
 
@@ -348,7 +387,7 @@ def test_trim_timeout_fails_and_leaves_no_partial_file(
     with (
         patch(PATCH_TARGET, return_value=make_ydl_context(title="My Video")),
         patch("briefcast.tools.ffmpeg.subprocess.run", side_effect=stopped_ffmpeg),
-        pytest.raises(DownloadFailed, match="timed out"),
+        pytest.raises(TrimFailed, match="timed out"),
     ):
         download_audio(FAKE_URL, work_dir=tmp_path, trim_seconds=90)
 

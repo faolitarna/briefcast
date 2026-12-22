@@ -18,12 +18,14 @@ from briefcast.errors import (
     RequestRejected,
     TranscriptionFailed,
     TranscriptionTimedOut,
+    TrimFailed,
     TTSFailed,
 )
 from briefcast.logging_config import console, setup_logging
 from briefcast.models import AudioSegment, ExtractionResult, SpeechResult, TranscriptionResult
 from briefcast.tools.ffmpeg import concat_to_m4a
 from briefcast.tools.highlight_extractor import extract_highlights
+from briefcast.tools.local_audio import import_audio
 from briefcast.tools.transcription import transcribe_audio
 from briefcast.tools.tts import synthesise_audio
 from briefcast.tools.youtube import download_audio
@@ -48,7 +50,7 @@ def _format_cost(cost: float) -> str:
 
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="briefcast")
-    parser.add_argument("url", nargs="?")
+    parser.add_argument("source", nargs="?", help="Audio file or YouTube URL")
     parser.add_argument("--lang", choices=list(_LANG_NAMES), default=None)
     parser.add_argument(
         "--trim",
@@ -60,10 +62,26 @@ def _parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def _make_work_dir(url: str) -> Path:
-    # Hash avoids filesystem-unsafe chars from URLs; 16 hex chars = low collision risk.
-    url_hash = hashlib.sha256(url.encode()).hexdigest()[:16]
-    work_dir = Path("tmp") / url_hash
+def _find_source_file(source: str) -> Path | None:
+    """Return the path of an audio file, or None if source is a URL. Exit if the file does not exist."""
+    if "://" in source:
+        return None
+    source_file = Path(source)
+    if not source_file.is_file():
+        logger.error("File not found: %s", source)
+        sys.exit(1)
+    return source_file
+
+
+def _make_work_dir(source: str, source_file: Path | None) -> Path:
+    """Make the folder for the saved results. A file is known by its content, so changed audio gets a new folder."""
+    if source_file:
+        with source_file.open("rb") as audio:
+            source_hash = hashlib.file_digest(audio, "sha256")
+    else:
+        source_hash = hashlib.sha256(source.encode())
+    # A hash has no characters that are unsafe in a path; 16 hex chars = low collision risk.
+    work_dir = Path("tmp") / source_hash.hexdigest()[:16]
     work_dir.mkdir(parents=True, exist_ok=True)
     return work_dir
 
@@ -98,6 +116,19 @@ def _download(url: str, work_dir: Path, trim_seconds: int | None, progress: Prog
     progress.update(task, total=100, completed=100, description="Downloaded")
     logger.info("Saved to: %s", audio_path)
     return audio_path
+
+
+def _get_audio(
+    source: str, source_file: Path | None, work_dir: Path, trim_seconds: int | None, progress: Progress
+) -> Path:
+    try:
+        if source_file:
+            logger.info("Using audio file: %s", source_file)
+            return import_audio(source_file, work_dir, trim_seconds=trim_seconds)
+        return _download(source, work_dir, trim_seconds, progress)
+    except TrimFailed as exc:
+        logger.error("Trim failed: %s", exc)
+        sys.exit(1)
 
 
 def _transcribe(audio_path: Path, progress: Progress) -> TranscriptionResult:
@@ -190,15 +221,16 @@ def main() -> None:
     args = _parse_args()
     setup_logging()
 
-    if not args.url:
-        logger.info("Usage: briefcast <youtube-url> [--lang EN|PL|DE] [--trim SECONDS]")
+    if not args.source:
+        logger.info("Usage: briefcast <audio-file-or-youtube-url> [--lang EN|PL|DE] [--trim SECONDS]")
         sys.exit(1)
     if args.trim is not None:
         logger.info("Trimming audio to %ds", args.trim)
 
-    work_dir = _make_work_dir(args.url)
+    source_file = _find_source_file(args.source)
+    work_dir = _make_work_dir(args.source, source_file)
     with _make_progress() as progress:
-        audio_path = _download(args.url, work_dir, args.trim, progress)
+        audio_path = _get_audio(args.source, source_file, work_dir, args.trim, progress)
         transcription = _transcribe(audio_path, progress)
         input_lang = _detect_language(transcription.data)
 

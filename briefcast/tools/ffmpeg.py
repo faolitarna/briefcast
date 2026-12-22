@@ -2,7 +2,7 @@ import logging
 import subprocess
 from pathlib import Path
 
-from briefcast.errors import AssembleFailed, BriefcastError, CompressFailed, DownloadFailed
+from briefcast.errors import AssembleFailed, BriefcastError, CompressFailed, TrimFailed
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +68,8 @@ def _run_ffmpeg(args: list[str], error_cls: type[BriefcastError]) -> None:
     try:
         # S603: safe, because no shell runs, so a video title in a path cannot act as a command.
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)  # noqa: S603
+    except FileNotFoundError as e:
+        raise error_cls("ffmpeg is not installed, or its folder is not in PATH") from e
     except subprocess.TimeoutExpired as e:
         raise error_cls(f"ffmpeg timed out after {_FFMPEG_TIMEOUT_SECS}s") from e
     if result.returncode != 0:
@@ -126,12 +128,17 @@ def compress_speech(source_path: Path, output_path: Path) -> None:
     _run_ffmpeg(args, CompressFailed)
 
 
-def trim_audio(source_path: Path, output_path: Path, duration_secs: int) -> None:
-    """Write the first duration_secs of source_path to output_path, without re-encoding."""
+def trim_audio(source_path: Path, duration_secs: int) -> Path:
+    """Return a copy of the first duration_secs of source_path, next to it. Reuses the copy on a re-run."""
+    output_path = source_path.with_stem(f"{source_path.stem}.trim{duration_secs}")
+    if output_path.exists():
+        return output_path
+
     args = ["-i", str(source_path), "-t", str(duration_secs), "-c", "copy", str(output_path)]
     try:
-        _run_ffmpeg(args, DownloadFailed)
-    except DownloadFailed:
+        _run_ffmpeg(args, TrimFailed)
+    except TrimFailed:
         # A stopped ffmpeg leaves a partial file, and the next run would use it as its cache.
         output_path.unlink(missing_ok=True)
         raise
+    return output_path
