@@ -67,12 +67,12 @@ def test_missing_cost_is_logged_and_counted_as_zero(
 # ---------------------------------------------------------------------------
 
 
-def test_default_model_is_haiku(openrouter: FakeOpenRouter) -> None:
+def test_default_model_is_sonnet(openrouter: FakeOpenRouter) -> None:
     openrouter.answer_chat("ok")
 
     call_llm(_PROMPT, _SCHEMA)
 
-    assert openrouter.requests[0]["model"] == "anthropic/claude-haiku-5.5"
+    assert openrouter.requests[0]["model"] == "anthropic/claude-sonnet-5.6"
 
 
 def test_llm_model_overrides_the_default(openrouter: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -24,7 +24,7 @@ Long-form podcasts (45+ min) are time-inefficient to consume in full. Briefcast 
 YouTube URL + output language
   → yt-dlp (audio download)
   → ElevenLabs Scribe v2 (transcription)
-  → LLM via LiteLLM (evidence-first highlight extraction + chapter structuring)
+  → LLM via OpenRouter (evidence-first highlight extraction + chapter structuring)
   → Translation node (skipped if input language = output language)
   → ElevenLabs TTS (voice synthesis per chapter)
   → ffmpeg (audio assembly)
@@ -36,8 +36,8 @@ YouTube URL + output language
 |-----------|---------------|------------|
 | Downloader | Fetch audio from YouTube URL | yt-dlp |
 | Transcriber | Convert audio to transcript | ElevenLabs Scribe v2 |
-| Highlight Extractor | Extract supporting quotes, then synthesise actionable insights as titled chapters | LLM via LiteLLM |
-| Translator | Translate chapter text to target language if needed | LLM via LiteLLM |
+| Highlight Extractor | Extract supporting quotes, then synthesise actionable insights as titled chapters | LLM via OpenRouter |
+| Translator | Translate chapter text to target language if needed | LLM via OpenRouter |
 | TTS Synthesiser | Convert chapter text to spoken audio | ElevenLabs TTS |
 | Audio Assembler | Concatenate chapter audio into single .m4a file | ffmpeg |
 | Orchestrator | Manage pipeline state and step transitions | Plain Python |
@@ -60,7 +60,7 @@ YouTube URL + output language
 ## Constraints & Assumptions
 - Local setup only — no deployment
 - ElevenLabs free tier character quota applies to both Scribe v2 and TTS
-- LLM API costs minimised — smaller models preferred where quality allows. Provider and model configurable via LLM_MODEL env var (LiteLLM format, e.g. openai/gpt-5.4-mini). Default: openai/gpt-5.4-mini with high reasoning effort
+- LLM API costs minimised — smaller models preferred where quality allows. Model configurable via LLM_MODEL env var (OpenRouter model ID). Default: anthropic/claude-sonnet-5.6 with medium reasoning effort
 - Input podcasts assumed to be publicly accessible via yt-dlp
 - Input audio quality assumed sufficient for Scribe v2 transcription
 - Combined chapter scripts from the extractor must not exceed 1,500 words total (enforced in prompt and validated programmatically)
@@ -94,7 +94,8 @@ The LLM must ground all highlights in actual transcript content. The extraction 
 | `DownloadFailed` | Yes | yt-dlp network timeout |
 | `QuotaExceeded` | No | ElevenLabs free tier exhausted |
 | `TranscriptionFailed` | Yes | ElevenLabs Scribe transient error |
-| `LLMFailed` | Yes | LLM API 500 / rate limit |
+| `LLMFailed` | Yes | LLM API 500 / rate limit, or an answer that fails the checks |
+| `RequestRejected` | No | OpenRouter 401 (wrong key) or 402 (no credits) |
 | `TTSFailed` | Yes | ElevenLabs TTS transient error |
 | `AssembleFailed` | No | ffmpeg encoding error (likely a code bug) |
 
@@ -167,7 +168,7 @@ Handle 2h+ podcasts where full transcript may degrade LLM extraction quality.
 🚫 Never: Store or transmit sensitive user data. Commit API keys or .env files.
 
 ## Open Questions
-- ~~Which LLM model will be used for extraction and translation?~~ Resolved: configurable via LLM_MODEL env var, default openai/gpt-5.4-mini with high reasoning
+- ~~Which LLM model will be used for extraction and translation?~~ Resolved: configurable via LLM_MODEL env var, default anthropic/claude-sonnet-5.6 with medium reasoning
 - ~~Which ElevenLabs voices will be used for each output language (EN / PL / DE)?~~ Resolved: configurable via `ELEVENLABS_VOICE_EN/PL/DE` env vars; EN has hardcoded fallback.
 
 ## Success Criteria

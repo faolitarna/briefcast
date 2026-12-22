@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 # Constants
 # ---------------------------------------------------------------------------
 
-# OpenRouter model ID: https://openrouter.ai/anthropic/claude-haiku-5.5
-_DEFAULT_MODEL = "anthropic/claude-haiku-5.5"
+# OpenRouter model ID: https://openrouter.ai/anthropic/claude-sonnet-5.6
+_DEFAULT_MODEL = "anthropic/claude-sonnet-5.6"
 # "medium" balances extraction quality vs token cost.
 _REASONING_EFFORT: Literal["medium"] = "medium"
 # Reasoning over a long transcript can take more than a minute.
