@@ -32,8 +32,7 @@ flowchart TD
 
 The summary is the important step. A language model first picks the quotes that
 carry the main points of the podcast. It then writes a short chapter around each
-point, in the language of the listener. Starting from quotes keeps the summary
-close to what was said.
+point, in the language of the listener.
 
 ## Technical choices
 
@@ -42,7 +41,8 @@ close to what was said.
 | AI summaries can contain claims that nobody made in the podcast. | The model first selects quotes, and they must support everything in the chapter. |
 | AI summaries tend to turn remarks into advice. | Briefcast asks for a more literal version, without the bold claims typical of AI. |
 | Transcription, summary and speech need three different models. | [OpenRouter](https://openrouter.ai) gives access to all of them with one API key and one integration, so it is easy to change models and experiment. |
-| Cost optimisation has limits. | Models are selected for low cost: a 30-minute podcast costs about $0.10. The cheapest model was not good enough for the summary, so that step uses a better one. |
+| A hobby project should be cheap to run, but the cheapest models have limits. | I choose models for low cost: a 30-minute podcast costs about $0.10. The cheapest one was not good enough for the summary, so I pay more for that step. |
+| A run can fail after a step that I already paid for. | Briefcast saves the result of each step. The next run continues from there and does not pay again. |
 
 ## Setup
 
