@@ -66,6 +66,15 @@ The summary is an `.m4a` file (AAC-LC, 128 kbit/s, 44.1 kHz) with a loudness of
 about −16 LUFS. It has an overview, one to five chapters and a closing, with a
 pause of 1.5 seconds between the parts and after each chapter title.
 
+## Limits
+
+- Transcription sends the podcast in one request. The limit is roughly 75
+  minutes, estimated from one test.
+- The code checks the structure and length of a summary. It does not check
+  that the quotes are in the transcript.
+- Full summaries were tested in Polish only. English and German speech was
+  tested with single sentences.
+
 ## Errors
 
 | Error | Cause | Solution |
