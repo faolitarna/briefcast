@@ -20,9 +20,9 @@ config:
 ---
 flowchart TD
     I["<b>Podcast</b><br>English, Polish or German"] --> T["<b>Transcript</b><br>Whisper large-v3-turbo"]
-    T --> S["<b>Summary</b><br>Claude Sonnet 5.6,<br>quotes before chapters"]
+    T --> S["<b>Summary</b><br>Claude Sonnet 5.6"]
     S --> V["<b>Speech</b><br>MAI-Voice-2.1-Flash"]
-    V --> O["<b>Audio file</b><br>Pauses and even loudness<br>from ffmpeg"]
+    V --> O["<b>Audio summary</b><br>Pauses and even loudness by ffmpeg"]
 
     classDef default fill:#D4D4D2,stroke:#D4D4D2,stroke-width:3px,color:#111111
     classDef focus fill:#2B2B2A,stroke:#F2F2F0,stroke-width:3px,color:#FFFFFF
