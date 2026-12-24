@@ -54,11 +54,11 @@ results, and a changed file starts again.
 ### Settings
 
 `.env` in the root of the repository holds the settings. An environment variable
-with the same name has priority over `.env`.
+that has the same name and a value has priority over `.env`.
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `OPENROUTER_API_KEY` | Yes | The key for transcription, summary and speech. Every run needs it, also a run that uses only saved results. |
+| `OPENROUTER_API_KEY` | Yes | The key for transcription, summary and speech. Every run needs it, even if all results are already saved. |
 | `LLM_MODEL` | No | The OpenRouter ID of the summary model. The default is `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
 | `LOG_LEVEL` | No | `DEBUG`, `INFO` (the default), `WARNING` or `ERROR`. |
 
