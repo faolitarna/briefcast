@@ -1,5 +1,4 @@
 import logging
-import os
 from typing import Any, Literal
 
 from openrouter.components import (
@@ -10,6 +9,7 @@ from openrouter.components import (
     ProviderPreferences,
 )
 
+from briefcast.config import Settings
 from briefcast.errors import LLMFailed
 from briefcast.models import LLMResult
 from briefcast.tools.openrouter import openrouter_client
@@ -20,8 +20,6 @@ logger = logging.getLogger(__name__)
 # Constants
 # ---------------------------------------------------------------------------
 
-# OpenRouter model ID: https://openrouter.ai/anthropic/claude-sonnet-5.6
-_DEFAULT_MODEL = "anthropic/claude-sonnet-5.6"
 # "medium" balances extraction quality vs token cost.
 _REASONING_EFFORT: Literal["medium"] = "medium"
 # Reasoning over a long transcript can take more than a minute.
@@ -43,7 +41,7 @@ def call_llm(prompt: str, response_schema: dict[str, Any]) -> LLMResult:
         LLMFailed: The call failed, and a second try can succeed.
         RequestRejected: The call failed, and a second try cannot succeed.
     """
-    model = os.environ.get("LLM_MODEL") or _DEFAULT_MODEL
+    model = Settings().llm_model
 
     with openrouter_client(LLMFailed, _TIMEOUT_SECONDS) as client:
         response = client.chat.send(

@@ -5,9 +5,9 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from dotenv import load_dotenv
 from rich.progress import BarColumn, Progress, SpinnerColumn, TaskProgressColumn, TextColumn, TimeRemainingColumn
 
+from briefcast.config import RESULTS_DIR, Settings, require_api_key
 from briefcast.errors import (
     AssembleFailed,
     CompressFailed,
@@ -81,7 +81,7 @@ def _make_work_dir(source: str, source_file: Path | None) -> Path:
     else:
         source_hash = hashlib.sha256(source.encode())
     # A hash has no characters that are unsafe in a path; 16 hex chars = low collision risk.
-    work_dir = Path("tmp") / source_hash.hexdigest()[:16]
+    work_dir = RESULTS_DIR / source_hash.hexdigest()[:16]
     work_dir.mkdir(parents=True, exist_ok=True)
     return work_dir
 
@@ -216,14 +216,23 @@ def _log_costs(transcription_cost: float, llm_cost: float, tts_cost: float) -> N
     )
 
 
+def _check_api_key() -> None:
+    """Exit if the OpenRouter key is missing, because every run needs it."""
+    try:
+        require_api_key(Settings())
+    except RequestRejected as exc:
+        logger.error("%s", exc)
+        sys.exit(1)
+
+
 def main() -> None:
-    load_dotenv()
     args = _parse_args()
     setup_logging()
 
     if not args.source:
         logger.info("Usage: briefcast <audio-file-or-youtube-url> [--lang EN|PL|DE] [--trim SECONDS]")
         sys.exit(1)
+    _check_api_key()
     if args.trim is not None:
         logger.info("Trimming audio to %ds", args.trim)
 

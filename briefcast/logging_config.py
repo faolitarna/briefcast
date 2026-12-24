@@ -1,8 +1,9 @@
 import logging
-import os
 
 from rich.console import Console
 from rich.logging import RichHandler
+
+from briefcast.config import Settings
 
 # Shared with cli.py Progress bars — must be same instance to avoid Rich output corruption.
 console = Console()
@@ -18,7 +19,7 @@ _VALID_LEVELS = {
 
 def setup_logging() -> None:
     """Configure logging for CLI use. Only affects 'briefcast' logger; root stays at WARNING."""
-    level_str = os.environ.get("LOG_LEVEL", "INFO").upper()
+    level_str = Settings().log_level.upper()
     level = _VALID_LEVELS.get(level_str, logging.INFO)
 
     handler = RichHandler(console=console, rich_tracebacks=True, show_path=False)

@@ -31,6 +31,7 @@ tmp/                # Saved results and generated audio files (gitignored)
 
 ### Layer boundaries
 - `briefcast/cli.py` — CLI entry point and pipeline orchestration
+- `briefcast/config.py` — all settings and the results folder; no other file reads environment variables
 - `briefcast/tools/` — all external I/O (one file per service)
 - `briefcast/models.py` — dataclasses / structured data
 - No LLM calls outside `briefcast/tools/llm.py`
@@ -40,7 +41,7 @@ tmp/                # Saved results and generated audio files (gitignored)
 - No ffmpeg calls outside `briefcast/tools/ffmpeg.py`
 
 ### Caching
-All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) cache to `./tmp/`. Reuse on re-run. Never skip cache in production paths.
+All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) cache to `tmp/` in the root of the repository. Reuse on re-run. Never skip cache in production paths.
 
 ### Error handling
 Follow the Failure Taxonomy in `specs/briefcast-project-spec.md`. Retryable errors use exponential backoff (max 4 attempts). Non-retryable errors halt immediately — no silent skips. All API-calling code must support this retry strategy.
