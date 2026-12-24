@@ -1,72 +1,59 @@
 # Briefcast
 
-Briefcast turns a long podcast into a short audio summary. It accepts podcasts
-in English, Polish and German, and it can speak the summary in any of the
-three.
+My mum sends me more podcasts than I can listen to. I would like to share some
+with her too, but many of mine are in English, which she can't follow.
 
-## Example
+Briefcast solves both problems. It turns a long podcast into a few minutes of
+audio, in English, Polish or German.
 
-| | Podcast, in English | Summary, in Polish |
-|---|---:|---:|
-| Length | 30 min 10 s | 2 min 53 s |
-
-The source is [How Machine Learning Helps Build Moon Maps](https://www.nasa.gov/podcasts/curious-universe/how-machine-learning-helps-build-moon-maps/),
-an episode of NASA's Curious Universe. AI made the summary, and NASA did not
-review it. The summary has an overview, five chapters and a closing. These are
-the chapter titles, translated into English:
-
-1. Data and the time to prepare it
-2. How a foundation model works
-3. Craters and traces of volcanism
-4. The search for ice on the Moon
-5. Open access to the models
-
-## Models and cost
-
-| Step | Model | Cost of the example | Reason for the choice |
-|---|---|---:|---|
-| Transcription | Whisper large-v3-turbo | $0.02 | Low price |
-| Summary | Claude Sonnet 5.6 | $0.05 | Kept useful advice that a cheaper model left out |
-| Speech | MAI-Voice-2.1-Flash | $0.03 | Low price, and one voice for all three languages |
-
-The example cost about $0.10 in total and took 46 seconds. All models run
-through [OpenRouter](https://openrouter.ai), so Briefcast needs one API key.
-
-The cheaper model was Claude Haiku 5.5. In a small test with three podcasts, it
-found 2.8 chapters on average, and Sonnet found 4.5.
-
-## Method
+## How it works
 
 ```mermaid
+---
+config:
+  flowchart:
+    curve: linear
+    padding: 28
+    nodeSpacing: 56
+    rankSpacing: 64
+    wrappingWidth: 400
+---
 flowchart TD
-    I["<b>Podcast</b><br>audio file"] --> T["<b>Transcription</b><br>Whisper"]
-    T --> S["<b>Summary</b><br>Claude selects quotes and<br>writes up to 5 chapters"]
-    S --> V["<b>Speech</b><br>MAI-Voice"]
-    V --> A["<b>Assembly</b><br>ffmpeg adds pauses and<br>sets an even loudness"]
-    A --> O["<b>Audio summary</b><br>.m4a file"]
+    I["<b>Podcast</b><br>English, Polish or German"] --> T["<b>Transcript</b><br>Whisper large-v3-turbo"]
+    T --> S["<b>Summary</b><br>Claude Sonnet 5.6"]
+    S --> V["<b>Speech</b><br>MAI-Voice-2.1-Flash"]
+    V --> O["<b>Audio summary</b><br>Pauses and even loudness by ffmpeg"]
+
+    classDef default fill:#D4D4D2,stroke:#D4D4D2,stroke-width:3px,color:#111111
+    classDef focus fill:#2B2B2A,stroke:#F2F2F0,stroke-width:3px,color:#FFFFFF
+    linkStyle default stroke:#7A7A78,stroke-width:3px
+    class S focus
 ```
 
-The summary step also translates. Briefcast saves the result of each step, so a
-second run does not pay for the same work again.
+The summary is the important step. A language model first picks the quotes that
+carry the main points of the podcast. It then writes a short chapter around each
+point, in the language of the listener.
 
-## Limits
+## Technical choices
 
-- Transcription sends the podcast in one request. The limit is roughly 75
-  minutes, estimated from one test.
-- The code checks the structure and length of a summary. It does not check
-  that the quotes are in the transcript.
-- Full summaries were tested in Polish only. English and German speech was
-  tested with single sentences.
-
-## Work with AI
-
-AI agents wrote most of the code. I chose the scope, the models and the voice,
-and approved the changes. The
-[closed issues](https://github.com/faolitarna/briefcast/issues?q=is%3Aissue+is%3Aclosed)
-show the recent decisions.
+| Problem | Decision |
+|---|---|
+| AI summaries can contain claims that nobody made in the podcast. | The model first selects quotes, and they must support everything in the chapter. |
+| AI summaries tend to turn remarks into advice. | Briefcast asks for a more literal version, without the bold claims typical of AI. |
+| Transcription, summary and speech need three different models. | [OpenRouter](https://openrouter.ai) gives access to all of them with one API key and one integration, so it is easy to change models and experiment. |
+| A hobby project should be cheap to run, but the cheapest models have limits. | I choose models for low cost: a 30-minute podcast costs about $0.10. The cheapest one was not good enough for the summary, so I pay more for that step. |
+| A run can fail after a step that I already paid for. | Briefcast saves the result of each step. The next run continues from there and does not pay again. |
 
 ## Setup
 
-Ask your AI agent to read [`AGENTS.md`](AGENTS.md) and set up the project. To
-do it yourself, follow [Setup and usage](docs/setup-and-usage.md). The code has
-an [MIT licence](LICENSE).
+You need [uv](https://docs.astral.sh/uv/), [ffmpeg](https://ffmpeg.org/download.html)
+and an OpenRouter API key.
+
+```bash
+uv sync
+cp .env.template .env   # then add your OpenRouter key to .env
+uv run briefcast podcast.mp3 --lang PL
+```
+
+[Setup and usage](docs/setup-and-usage.md) explains the options, limits and
+errors. The code has an [MIT licence](LICENSE).
