@@ -4,7 +4,7 @@ Turns long podcasts into short audio summaries. The input is an audio file or a 
 
 ## Tech stack
 
-Python 3.13+, OpenRouter SDK (transcription + LLM + TTS), yt-dlp, ffmpeg
+Python 3.14+, OpenRouter SDK (transcription + LLM + TTS), yt-dlp, ffmpeg
 
 ## Development
 

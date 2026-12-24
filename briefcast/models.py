@@ -50,7 +50,7 @@ class Chapter:
     reasoning: str
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "Chapter":
+    def from_dict(cls, data: dict[str, Any]) -> Chapter:
         return cls(
             title=data["title"],
             script=data["script"],
@@ -77,7 +77,7 @@ class ExtractionResult:
     llm_cost: float = field(default=0.0, repr=False)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "ExtractionResult":
+    def from_dict(cls, data: dict[str, Any]) -> ExtractionResult:
         return cls(
             overview=data["overview"],
             closing=data["closing"],
