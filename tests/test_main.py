@@ -4,7 +4,6 @@ Strategy: run briefcast via runpy.run_module so the __main__ guard fires natural
 All external calls are patched. Log output captured via _LogCapture handler.
 """
 
-import hashlib
 import logging
 import runpy
 from dataclasses import dataclass, field
@@ -118,40 +117,6 @@ def _run_main(argv: list[str], steps: _StepMocks | None = None) -> tuple[list[st
         briefcast_logger.setLevel(logging.NOTSET)
 
     return log_capture.messages, exit_code
-
-
-# ---------------------------------------------------------------------------
-# url_hash derivation — pure, no I/O
-# ---------------------------------------------------------------------------
-
-
-def test_url_hash_is_sha256_first_16_chars() -> None:
-    url = "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
-    expected = hashlib.sha256(url.encode()).hexdigest()[:16]
-    assert len(expected) == 16
-    assert hashlib.sha256(url.encode()).hexdigest()[:16] == expected
-
-
-def test_url_hash_length_is_always_16() -> None:
-    for url in [
-        "https://youtu.be/abc",
-        "https://www.youtube.com/watch?v=xyz&t=42",
-        "x",
-    ]:
-        h = hashlib.sha256(url.encode()).hexdigest()[:16]
-        assert len(h) == 16
-
-
-def test_url_hash_is_hex_digits_only() -> None:
-    url = "https://www.youtube.com/watch?v=test"
-    h = hashlib.sha256(url.encode()).hexdigest()[:16]
-    assert all(c in "0123456789abcdef" for c in h)
-
-
-def test_url_hash_differs_for_different_urls() -> None:
-    h1 = hashlib.sha256(b"https://youtu.be/aaa").hexdigest()[:16]
-    h2 = hashlib.sha256(b"https://youtu.be/bbb").hexdigest()[:16]
-    assert h1 != h2
 
 
 # ---------------------------------------------------------------------------
