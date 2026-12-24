@@ -63,7 +63,7 @@ audio file or YouTube URL + output language
 - YouTube podcasts assumed to be publicly accessible via yt-dlp
 - Input audio quality assumed sufficient for Whisper transcription
 - Combined chapter scripts from the extractor must not exceed 1,500 words total. The prompt asks for at most 900 words, and the code rejects more than 1,500
-- All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) are cached to `./tmp/` — reused on re-run to avoid redundant API calls during development. `./tmp/` is gitignored
+- All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) are cached to `tmp/` in the repo root — reused on re-run to avoid redundant API calls during development. `tmp/` is gitignored
 - Retry and halt behaviour defined in Failure Taxonomy below
 
 ## Extraction Criteria

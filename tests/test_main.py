@@ -170,6 +170,22 @@ def test_no_args_exits_1() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Missing API key → message + exit 1, before any work
+# ---------------------------------------------------------------------------
+
+
+def test_missing_api_key_stops_before_the_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENROUTER_API_KEY")
+    steps = _StepMocks()
+
+    lines, code = _run_main(["https://youtu.be/abc"], steps)
+
+    assert code == 1
+    assert any("OPENROUTER_API_KEY is not set" in line for line in lines)
+    steps.download_audio.assert_not_called()
+
+
+# ---------------------------------------------------------------------------
 # NoHighlightsFound → message + exit 0
 # ---------------------------------------------------------------------------
 
@@ -570,6 +586,19 @@ def test_changed_audio_file_gets_a_new_work_folder(tmp_path: Path) -> None:
 
     first_folder, second_folder = [call.args[1] for call in steps.import_audio.call_args_list]
     assert first_folder != second_folder
+
+
+def test_results_go_to_the_repository_from_any_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Otherwise a run from another folder does not find the saved results, and pays again."""
+    source = tmp_path / "podcast.mp3"
+    source.write_bytes(b"audio")
+    steps = _StepMocks(import_audio=_import_returning_a_copy())
+    monkeypatch.chdir(tmp_path)
+
+    _run_main(["podcast.mp3"], steps)
+
+    repo_root = Path(__file__).resolve().parent.parent
+    assert steps.import_audio.call_args.args[1].parent == repo_root / "tmp"
 
 
 def test_missing_audio_file_prints_the_path_and_exits_1() -> None:

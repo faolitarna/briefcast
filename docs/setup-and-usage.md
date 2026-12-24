@@ -43,8 +43,9 @@ starts with `Cost summary` shows the cost.
 
 ### Saved results
 
-Briefcast saves the result of each step in `tmp/`, in one folder for each
-podcast. A second run uses these files and does not pay again. To repeat a
+Briefcast saves the result of each step in `tmp/` in the root of the repository,
+in one folder for each podcast. The folder where you start the command makes no
+difference. A second run uses these files and does not pay again. To repeat a
 step, delete its file and the files of all later steps. Repeating a paid step costs money.
 
 Briefcast knows an audio file by its content. A renamed file uses the saved
@@ -52,11 +53,12 @@ results, and a changed file starts again.
 
 ### Settings
 
-`.env` holds the settings.
+`.env` in the root of the repository holds the settings. An environment variable
+with the same name has priority over `.env`.
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `OPENROUTER_API_KEY` | Yes | The key for transcription, summary and speech. |
+| `OPENROUTER_API_KEY` | Yes | The key for transcription, summary and speech. Every run needs it, also a run that uses only saved results. |
 | `LLM_MODEL` | No | The OpenRouter ID of the summary model. The default is `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
 | `LOG_LEVEL` | No | `DEBUG`, `INFO` (the default), `WARNING` or `ERROR`. |
 

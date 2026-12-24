@@ -9,15 +9,25 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from pydantic_settings import SettingsConfigDict
 
+from briefcast.config import Settings
 from tests.fake_openrouter import FakeOpenRouter
+
+
+@pytest.fixture(autouse=True)
+def fixed_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give each test the same settings, so that the owner's real key and settings never enter a test."""
+    without_env_file = SettingsConfigDict(**{**Settings.model_config, "env_file": None})
+    monkeypatch.setattr(Settings, "model_config", without_env_file)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LOG_LEVEL", raising=False)
 
 
 @pytest.fixture
 def openrouter(monkeypatch: pytest.MonkeyPatch) -> FakeOpenRouter:
     fake = FakeOpenRouter()
-    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
-    monkeypatch.delenv("LLM_MODEL", raising=False)
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", lambda _transport, request: fake.handle(request))
     return fake
 
