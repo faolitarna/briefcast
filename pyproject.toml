@@ -9,7 +9,7 @@ description = "Turns long podcasts into short audio summaries in English, Polish
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
     "httpx>=0.28",
     "openrouter==1.3.336",
@@ -23,7 +23,7 @@ dev = [
     "complexipy>=9.0.0",
     "prek>=0.6.2",
     "pytest>=9.0.2",
-    "ruff>=0.12.0",
+    "ruff>=0.17.8",
     "ty>=1.5.0",
 ]
 
@@ -40,7 +40,7 @@ include = ["briefcast*"]
 "briefcast.prompts" = ["*.txt"]
 
 [tool.ruff]
-target-version = "py313"
+target-version = "py314"
 line-length = 120
 
 # Shared check settings, copied from coding/pyproject-checks.toml in the home
