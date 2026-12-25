@@ -94,6 +94,19 @@ def test_missing_cost_is_logged_and_counted_as_zero(
     assert "no cost" in caplog.text
 
 
+def test_answer_without_a_duration_is_not_saved_and_not_paid_for_again(
+    openrouter: FakeOpenRouter, podcast: Path
+) -> None:
+    """The duration sets the length of the summary, so a saved transcript without it would be useless."""
+    openrouter.answer_transcription("Dzień dobry", duration=None)
+
+    with pytest.raises(TranscriptionFailed, match="no duration"):
+        transcribe_audio(podcast)
+
+    assert len(openrouter.requests) == 1
+    assert not podcast.with_suffix(".transcript.json").exists()
+
+
 def test_reads_an_old_scribe_transcript_without_a_request(openrouter: FakeOpenRouter, podcast: Path) -> None:
     scribe_transcript = {
         "text": "Dzień dobry",

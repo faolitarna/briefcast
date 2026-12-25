@@ -17,8 +17,19 @@ logger = logging.getLogger(__name__)
 _MAX_CHAPTERS = 5
 _MAX_TOTAL_WORDS = 1500
 
+# The reasons for the summary length are in docs/research/cheaper-summary-models.md.
+_SUMMARY_SHARE = 0.10
+_MAX_SUMMARY_MINUTES = 5
+_SPOKEN_WORDS_PER_MINUTE = 150
+# The overview has at most 40 words and the closing at most 25. Both limits are in the prompt.
+_OVERVIEW_AND_CLOSING_WORDS = 65
+# About 30 seconds. Without it, a podcast of less than about four minutes gets a negative number of words.
+_MIN_SCRIPT_WORDS = 75
+# The scripts may pass their target length by 10%.
+_SCRIPT_WORDS_TOLERANCE = 1.1
+
 _STRING = {"type": "string"}
-# The shape that OpenRouter enforces: the same one as <output_format> in the prompt.
+# The shape that OpenRouter enforces: the same one as <output> in the prompt.
 # The chapter and word limits are checked in code, because Anthropic does not enforce them in a schema.
 _RESPONSE_SCHEMA = {
     "type": "object",
@@ -47,6 +58,27 @@ _RESPONSE_SCHEMA = {
 # ---------------------------------------------------------------------------
 # Internal helpers
 # ---------------------------------------------------------------------------
+
+
+def _target_script_words(duration_secs: float) -> int:
+    """Return the target length of all chapter scripts together, for a podcast of this duration."""
+    summary_minutes = min(duration_secs / 60 * _SUMMARY_SHARE, _MAX_SUMMARY_MINUTES)
+    script_words = round(summary_minutes * _SPOKEN_WORDS_PER_MINUTE) - _OVERVIEW_AND_CLOSING_WORDS
+    return max(script_words, _MIN_SCRIPT_WORDS)
+
+
+def _build_prompt(transcript: str, duration_secs: float, output_language: str) -> str:
+    script_words = _target_script_words(duration_secs)
+    # str.replace avoids str.format() choking on {…} in the transcript, such as speaker labels.
+    # The transcript goes in last, so that nothing in it is replaced.
+    return (
+        load_prompt("extract_highlights")
+        .replace("{output_language}", output_language)
+        .replace("{chapter_words}", str(round(script_words / _MAX_CHAPTERS / 10) * 10))
+        .replace("{script_words}", str(script_words))
+        .replace("{max_words}", str(round(script_words * _SCRIPT_WORDS_TOLERANCE)))
+        .replace("{transcript}", transcript)
+    )
 
 
 def _parse_extraction_response(raw: str) -> ExtractionResult:
@@ -103,24 +135,20 @@ def _write_cache(result: ExtractionResult, path: Path) -> None:
 def extract_highlights(
     transcript: str,
     cache_path: Path,
+    duration_secs: float,
     output_language: str = "English",
 ) -> ExtractionResult:
     """Extract highlights from transcript text.
 
     cache_path: caller-supplied path for the JSON cache (e.g. work_dir / "chapters.json").
+    duration_secs: length of the podcast, which sets the length of the summary.
     Results are written to cache_path after validation; re-run reads from cache.
     A failed call and an answer that fails the checks are both retried.
     """
     if cache_path.exists():
         return _load_cache(cache_path)
 
-    # str.replace avoids str.format() choking on {…} in the prompt's JSON examples
-    # or in speaker labels / timestamps in the transcript.
-    prompt = (
-        load_prompt("extract_highlights")
-        .replace("{output_language}", output_language)
-        .replace("{transcript}", transcript)
-    )
+    prompt = _build_prompt(transcript, duration_secs, output_language)
     cost_of_all_attempts = 0.0
 
     def _attempt() -> ExtractionResult:

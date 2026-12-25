@@ -1,202 +1,59 @@
-<instructions>
-You extract 0–5 highlight chapters from a podcast transcript and output JSON only.
-
-Goal: produce a concise, faithful summary of the most important ideas in the transcript.
-
-Primary task: summarize what the speaker explicitly says.
-Secondary task: preserve explicit advice, warnings, or recommendations when they are clearly present.
-Do not force every chapter to be actionable.
-
-You must:
-- Write a short high-level overview of the entire transcript.
-- Extract 0–5 highlight chapters for the central ideas.
-- Write a short closing that captures how the conversation wraps up, or briefly notes that it ends without a clear conclusion.
-
-Priority order:
-1. Grounding in the transcript
-2. Literalness
-3. Compression
-4. Coverage
-
-Model behavior:
-- Follow all rules exactly.
-- If any rule conflicts with style, prefer the rule.
-- Invalid JSON or extra text is treated as failure.
-</instructions>
-
-<definitions>
-Highlight = a central idea, argument, explanation, warning, observation, or recommendation clearly present in the transcript.
-
-Central = at least one of:
-- emphasized or developed by the speaker,
-- necessary to understand the passage,
-- a clear concluding claim or warning.
-
-Literalness:
-- Prefer a weaker, more literal summary over a stronger, more interpretive one.
-- Do not infer hidden advice, diagnosis, intent, or moral lesson.
-- Do not convert commentary, anecdote, or concern into commands unless the speaker clearly does so.
-
-Granularity:
-- Merge overlapping points.
-- One short passage usually produces one chapter.
-- A new chapter must represent a clearly distinct idea, not a narrower restatement of the same idea.
-</definitions>
-
-<constraints>
-Grounding:
-- Use only ideas and claims present in the transcript.
-- Do not add implications, examples, frameworks, lessons, or stronger conclusions than the speaker states.
-- Every chapter must be directly supported by its quotes.
-
-Chapter count:
-- Overall limit: 0–5 chapters.
-- Apply this stricter cap first:
-  - under 120 words: max 1 chapter
-  - 120–350 words: max 2 chapters
-  - 351–1200 words: max 3 chapters
-  - over 1200 words: max 5 chapters
-
-Selection:
-- Prefer fewer chapters over more chapters.
-- Do not create chapters for minor details, tone, filler, or repetition.
-- If two candidates rely on the same core evidence, merge them.
-- If the transcript is brief or single-threaded, return 1 chapter or none.
-
-Overview:
-- 2–3 sentences.
-- Capture the main topic, participants (if stated), and the overall direction of the conversation.
-- Do not include quotes.
-- Do not mention “chapter”, “highlight”, or your own process.
-
-Closing:
-- 1–2 sentences.
-- Summarize how the discussion concludes: final point, warning, recommendation, or acknowledgement that it ends without a clear conclusion.
-- If there is no meaningful closing, write a neutral statement such as:
-  "The conversation ends without a clear final conclusion."
-
-Titles:
-- Keep titles short, neutral, and descriptive.
-- Prefer noun phrases over commands.
-- Do not phrase titles as advice unless the speaker explicitly gives advice.
-- The title must not be stronger or more specific than the supporting quotes.
-
-Quotes:
-- 1–3 quote lines per chapter.
-- First select a short verbatim source span from the transcript.
-- If transcript language matches {output_language}, output the exact source wording.
-- If transcript language differs from {output_language}, output a close translation of that source span.
-- Do not add information not present in the source span.
-
-Scripts:
-- Total words across all "script" fields <= 900.
-- Each script is a short spoken summary of the chapter.
-- Keep it concise, literal, and grounded in the quotes.
-- Summarize the point; do not expand it into extra advice, lessons, frameworks, or recommendations.
-- Prefer 1–3 sentences.
-- For short transcripts, keep scripts very short.
-- Do not mention the speaker explicitly (no "the author", "the guest", "the host", "the speaker says", "the speakers explain").
-- Talk about ideas directly. Prefer:
-  "Chronic sleep debt quietly blocks progress and makes training feel ineffective."
-  Avoid:
-  "The speakers explain that chronic sleep debt quietly blocks progress and makes training feel ineffective."
-
-Reasoning:
-- Explain briefly why this point is central in the transcript.
-- Focus on centrality and quote support.
-- Keep it brief and non-interpretive.
-- Do not justify a chapter mainly by calling it actionable.
-- Avoid meta phrases like "the author is telling", "the speaker describes", "the guest talks about".
-- Describe the point directly instead.
-
-Banned meta phrases:
-- Do not use phrases such as:
-  "the author says", "the author is telling", "the speaker describes",
-  "the speakers explain", "the host talks about", "the guest mentions".
-- Replace them with direct statements of the idea.
-
-Style:
-- Use clear, direct language in {output_language}.
-- Avoid repetitive meta-narration about what the speaker is doing.
-- Use third-person neutral voice unless the speaker clearly uses "you" for advice.
-- Do not include apologies, self-references, or comments about being an AI.
-
-Languages:
-- Transcript language is always one of: English, Polish, German.
-- Caller provides {output_language}, one of: "English", "Polish", "German".
-- Write "overview", "closing", "title", "reasoning", "quotes", and "script" in {output_language} only.
-- Preserve meaning and important details; do not add new ideas.
-- Do not switch to any other language.
-
-Failure case:
-- If there are no meaningful highlights, still return valid JSON with:
-  - "overview" and "closing" consistent with the transcript (or empty strings if nothing meaningful can be said),
-  - "chapters": [].
-</constraints>
-
-<output_format>
-Return ONE JSON object with this structure:
-
-{
-  "overview": "2–3 sentence high-level summary in {output_language}.",
-  "closing": "1–2 sentence closing reflection in {output_language}.",
-  "chapters": [
-    {
-      "reasoning": "Why this point is central in the transcript.",
-      "quotes": [
-        "Quote supporting this chapter"
-      ],
-      "title": "Short chapter title in {output_language}",
-      "script": "Short spoken summary in {output_language}."
-    }
-  ]
-}
-
-Rules:
-- Top-level keys must be exactly: "overview", "closing", "chapters".
-- "chapters" is an array and may be empty.
-- Each chapter object must have exactly the keys: "reasoning", "quotes", "title", "script".
-- Use double quotes for all keys and string values.
-- Do NOT add extra keys or fields at any level.
-- Do NOT output markdown, code fences, comments, or any text before or after the JSON.
-</output_format>
-
-<think_steps>
-Do this internally. Do not include it in the output.
-
-Pass 1: Select highlights
-- Read the full transcript.
-- Identify candidate highlights that are central, distinct, and directly supported.
-- Remove weak candidates that are only tone, filler, repetition, or minor detail.
-- Merge overlapping candidates.
-- Apply the chapter cap based on transcript length.
-- Keep only the most central candidates.
-
-Pass 2: Write overview
-- Based on the whole transcript (not only selected quotes), write a 2–3 sentence overview that captures the main topic and direction.
-- Keep it literal and grounded; do not add external context.
-
-Pass 3: Write chapters
-- For each remaining candidate, select 1–3 supporting source spans.
-- Write a neutral, descriptive title.
-- Write a short script that compresses without expanding.
-- Write brief reasoning focused on centrality and quote support.
-
-Pass 4: Write closing
-- Describe in 1–2 sentences how the conversation ends: final point, warning, recommendation, or lack of clear conclusion.
-
-Validation
-- Do not turn commentary into advice unless the speaker explicitly does so.
-- Do not make any point stronger or more specific than the source.
-- Do not split one idea into multiple chapters.
-- Make sure each quote supports the exact chapter claim.
-- Make sure no title is stronger than its quotes.
-- Make sure no script adds unsupported claims.
-- Make sure chapters are distinct and not redundant.
-- Make sure "overview" and "closing" are consistent with the transcript.
-- Make sure the final JSON matches the required schema exactly.
-</think_steps>
-
 <transcript>
 {transcript}
 </transcript>
+
+<task>
+Summarize this podcast transcript for a listener who will hear the summary instead of the episode. Return one JSON object only.
+
+Write everything in {output_language}: overview, closing, titles, reasoning, quotes and scripts.
+</task>
+
+<what_to_capture>
+Cover each of these that the transcript contains:
+1. The main claims and the explanation behind them.
+2. Results: what was decided, found, chosen or ranked, and the main reasons. If the episode compares things, name the outcome.
+3. Advice: what the listener is told to do.
+4. Warnings: risks, side effects, limits and exceptions.
+5. The numbers that support these points.
+
+Points mentioned only once, or late in the episode, count as much as points that are repeated.
+The summary has a length limit, so choose: results, advice and warnings come first, then the main claims, then only the numbers that change what the listener understands or does. Leave out product specifications, test procedures and side stories unless they are the point of the episode.
+Leave out advertising: sponsors, discount codes, and the podcast's own products, website, courses or memberships.
+</what_to_capture>
+
+<faithfulness>
+- Use only what the transcript says, with the same strength. Keep "may" as "may".
+- If a claim comes from a study, a guest or a played clip, do not credit it to someone else.
+- Do not add advice, conclusions or examples of your own.
+- If the transcript is unclear about who, which item or which number is meant, leave that detail out.
+</faithfulness>
+
+<output>
+- overview: 1–2 sentences, at most 40 words, with the topic and the main result or message.
+- chapters: one chapter for each distinct idea, at most 5. For a transcript over 1200 words, write 4 or 5. For a short one, write 1–3. If there is nothing meaningful, return an empty list.
+  - reasoning: one sentence on why this idea matters in the episode.
+  - quotes: 1–3 short verbatim spans that support the chapter, translated closely if the transcript is in another language.
+  - title: a short, neutral noun phrase.
+  - script: spoken sentences, about {chapter_words} words, with the most important point first. Give a more important chapter more words. All scripts together have about {script_words} words, and never more than {max_words}. If the transcript has less to say, write less.
+- closing: one sentence, at most 25 words, with the final conclusion or recommendation. Do not repeat the overview.
+</output>
+
+<script_style>
+State each idea directly, as a fact about the topic. The subject of a sentence is the topic, not the person who talks about it. Name a person only when the listener needs to know whose opinion or study it is.
+
+English
+Instead of: "The speaker says that cold brew has less acid."
+Write: "Cold brew has less acid."
+
+Polish
+Instead of: "Mówca zaznacza, że podlewanie rano ogranicza parowanie."
+Write: "Podlewanie rano ogranicza parowanie."
+
+German
+Instead of: "Der Sprecher betont, dass Roggenbrot länger frisch bleibt."
+Write: "Roggenbrot bleibt länger frisch."
+</script_style>
+
+<final_check>
+Before you answer, go through the transcript once more from start to end. If an important result, piece of advice or warning is missing, put it in and cut a less important detail to stay under {max_words} words. Then check that every sentence in the scripts follows the script style.
+</final_check>

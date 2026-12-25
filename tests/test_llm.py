@@ -37,7 +37,7 @@ def test_asks_for_enforced_json_only_from_providers_that_support_it(openrouter: 
 
     request = openrouter.requests[0]
     assert request["messages"] == [{"role": "user", "content": "hello"}]
-    assert request["reasoning"] == {"effort": "medium"}
+    assert request["reasoning"] == {"effort": "high"}
     assert request["provider"] == {"require_parameters": True}
     assert request["response_format"]["type"] == "json_schema"
     assert request["response_format"]["json_schema"]["strict"] is True
@@ -67,12 +67,12 @@ def test_missing_cost_is_logged_and_counted_as_zero(
 # ---------------------------------------------------------------------------
 
 
-def test_default_model_is_sonnet(openrouter: FakeOpenRouter) -> None:
+def test_default_model_is_haiku(openrouter: FakeOpenRouter) -> None:
     openrouter.answer_chat("ok")
 
     call_llm(_PROMPT, _SCHEMA)
 
-    assert openrouter.requests[0]["model"] == "anthropic/claude-sonnet-5.6"
+    assert openrouter.requests[0]["model"] == "anthropic/claude-haiku-5.5"
 
 
 def test_llm_model_overrides_the_default(openrouter: FakeOpenRouter, monkeypatch: pytest.MonkeyPatch) -> None:

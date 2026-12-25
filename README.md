@@ -19,10 +19,10 @@ config:
     wrappingWidth: 400
 ---
 flowchart TD
-    I["<b>Podcast</b><br>English, Polish or German"] --> T["<b>Transcript</b><br>Whisper large-v3-turbo"]
-    T --> S["<b>Summary</b><br>Claude Sonnet 5.6"]
-    S --> V["<b>Speech</b><br>MAI-Voice-2.1-Flash"]
-    V --> O["<b>Audio summary</b><br>Pauses and even loudness by ffmpeg"]
+    I["<b>Podcast</b><br>Audio · English, Polish or German"] --> T["<b>Transcript</b><br>Text · Whisper large-v3-turbo"]
+    T --> S["<b>Summary</b><br>Text · Claude Haiku 5.5"]
+    S --> V["<b>Speech</b><br>Audio · MAI-Voice-2.1-Flash"]
+    V --> O["<b>Brief Podcast</b><br>Audio · ffmpeg"]
 
     classDef default fill:#D4D4D2,stroke:#D4D4D2,stroke-width:3px,color:#111111
     classDef focus fill:#2B2B2A,stroke:#F2F2F0,stroke-width:3px,color:#FFFFFF
@@ -41,7 +41,7 @@ point, in the language of the listener.
 | AI summaries can contain claims that nobody made in the podcast. | The model first selects quotes, and they must support everything in the chapter. |
 | AI summaries tend to turn remarks into advice. | Briefcast asks for a more literal version, without the bold claims typical of AI. |
 | Transcription, summary and speech need three different models. | [OpenRouter](https://openrouter.ai) gives access to all of them with one API key and one integration, so it is easy to change models and experiment. |
-| A hobby project should be cheap to run, but the cheapest models have limits. | I choose models for low cost: a 30-minute podcast costs about $0.10. The cheapest one was not good enough for the summary, so I pay more for that step. |
+| A hobby project should be cheap to run, but the cheapest models have limits. | I choose models for low cost: a 30-minute podcast costs about $0.06. For the summary, I compared cheaper models in a blind test and chose Claude Haiku 5.5. |
 | A run can fail after a step that I already paid for. | Briefcast saves the result of each step. The next run continues from there and does not pay again. |
 
 ## Setup

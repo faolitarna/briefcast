@@ -83,7 +83,7 @@ def transcribe_audio(audio_path: Path) -> TranscriptionResult:
 
     Raises:
         CompressFailed: ffmpeg could not prepare the audio.
-        TranscriptionFailed: All attempts failed.
+        TranscriptionFailed: All attempts failed, or the answer has no duration.
         TranscriptionTimedOut: The request took too long. It is not repeated.
         RequestRejected: OpenRouter refused the request, for example a wrong key or no credits.
     """
@@ -99,5 +99,8 @@ def transcribe_audio(audio_path: Path) -> TranscriptionResult:
             "transcribe retrying in %ds (attempt %d): %s", wait, attempt, exc
         ),
     )
+    # The summary length needs the duration. This check is after the retries, because each attempt costs money.
+    if result.data["audio_duration_secs"] is None:
+        raise TranscriptionFailed("OpenRouter returned no duration of the audio")
     cache_path.write_text(json.dumps(result.data, ensure_ascii=False))
     return result

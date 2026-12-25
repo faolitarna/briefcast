@@ -159,10 +159,15 @@ def _detect_language(transcript: dict[str, Any]) -> str:
     return input_lang
 
 
-def _extract(transcript_text: str, cache_path: Path, lang: str) -> ExtractionResult:
+def _extract(transcript: dict[str, Any], cache_path: Path, lang: str) -> ExtractionResult:
     logger.info("Extracting highlights...")
     try:
-        return extract_highlights(transcript_text, cache_path, output_language=_LANG_NAMES[lang])
+        return extract_highlights(
+            transcript["text"],
+            cache_path,
+            duration_secs=transcript["audio_duration_secs"],
+            output_language=_LANG_NAMES[lang],
+        )
     except NoHighlightsFound as exc:
         logger.info("No highlights found: %s", exc)
         sys.exit(0)
@@ -248,7 +253,7 @@ def main() -> None:
         trim_tag = f"_trim{args.trim}" if args.trim is not None else ""
         file_tag = f"{lang.lower()}{trim_tag}"
 
-        result = _extract(transcription.data["text"], work_dir / f"chapters_{file_tag}.json", lang)
+        result = _extract(transcription.data, work_dir / f"chapters_{file_tag}.json", lang)
 
         logger.info("Synthesising overview, %d chapter(s), closing...", len(result.chapters))
         speech = _synthesise(_build_segments(result, file_tag), work_dir, lang, progress)

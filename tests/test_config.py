@@ -23,7 +23,7 @@ def test_empty_values_count_as_not_set(monkeypatch: pytest.MonkeyPatch) -> None:
 
     settings = Settings()
 
-    assert settings.llm_model == "anthropic/claude-sonnet-5.6"
+    assert settings.llm_model == "anthropic/claude-haiku-5.5"
     assert settings.log_level == "INFO"
     with pytest.raises(RequestRejected, match="OPENROUTER_API_KEY is not set"):
         require_api_key(settings)
