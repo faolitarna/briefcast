@@ -56,6 +56,7 @@ def synthesise_audio(
         RequestRejected: OpenRouter refused the request, for example a wrong key or no credits.
     """
     voice = f"{_LOCALES[lang]}-{_VOICE_NAME}:MAI-Voice-2.1-Flash"
+    logger.info("Speech: %d parts, voice %s (%s)", len(segments), voice, _MODEL)
     audio_paths: list[Path] = []
     new_chars = 0
 
@@ -79,4 +80,4 @@ def synthesise_audio(
         if on_segment_done:
             on_segment_done(i)
 
-    return SpeechResult(audio_paths=audio_paths, cost=new_chars / 1000 * _USD_PER_1K_CHARS)
+    return SpeechResult(audio_paths=audio_paths, cost=new_chars / 1000 * _USD_PER_1K_CHARS, saved=new_chars == 0)

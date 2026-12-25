@@ -122,7 +122,7 @@ def test_accepts_valid_youtube_urls(tmp_path: Path, make_ydl_context: Callable[.
     with patch(PATCH_TARGET, return_value=ctx):
         result = download_audio(url, work_dir=tmp_path)
 
-    assert result == expected_path
+    assert result.audio_path == expected_path
 
 
 # --- DownloadFailed errors ---
@@ -166,7 +166,8 @@ def test_returns_cached_file_without_downloading(tmp_path: Path, make_ydl_contex
     with patch(PATCH_TARGET, return_value=ctx):
         result = download_audio(FAKE_URL, work_dir=tmp_path)
 
-    assert result == cached_file
+    assert result.audio_path == cached_file
+    assert result.saved
     ctx.extract_info.assert_called_once()
 
 
@@ -181,7 +182,7 @@ def test_downloads_when_cache_miss(tmp_path: Path, make_ydl_context: Callable[..
     with patch(PATCH_TARGET, return_value=ctx):
         result = download_audio(FAKE_URL, work_dir=tmp_path)
 
-    assert result == expected_path
+    assert result.audio_path == expected_path
 
 
 def test_creates_work_dir_if_missing(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
@@ -223,7 +224,7 @@ def test_download_retries_on_failure_and_succeeds(tmp_path: Path, make_ydl_conte
     ):
         result = download_audio(FAKE_URL, work_dir=tmp_path)
 
-    assert result == expected_path
+    assert result.audio_path == expected_path
 
 
 def test_metadata_lookup_retries_on_failure_and_succeeds(
@@ -246,7 +247,7 @@ def test_metadata_lookup_retries_on_failure_and_succeeds(
     ):
         result = download_audio(FAKE_URL, work_dir=tmp_path)
 
-    assert result == expected_path
+    assert result.audio_path == expected_path
 
 
 def test_raises_download_failed_when_metadata_lookup_keeps_failing(
@@ -284,7 +285,7 @@ def test_trim_seconds_trims_to_given_duration(tmp_path: Path, make_ydl_context: 
         result = download_audio(FAKE_URL, work_dir=tmp_path, trim_seconds=90)
 
     mock_trim.assert_called_once_with(expected_path, 90)
-    assert result == trimmed_path
+    assert result.audio_path == trimmed_path
 
 
 def test_no_trim_by_default(tmp_path: Path, make_ydl_context: Callable[..., MagicMock]) -> None:
@@ -370,7 +371,7 @@ def test_download_audio_accepts_on_progress_param(tmp_path: Path, make_ydl_conte
     with patch(PATCH_TARGET, return_value=ctx):
         result = download_audio(FAKE_URL, work_dir=tmp_path, on_progress=lambda p, s, e: None)
 
-    assert result == expected_path
+    assert result.audio_path == expected_path
 
 
 def test_trim_timeout_fails_and_leaves_no_partial_file(

@@ -116,7 +116,9 @@ def _parse_extraction_response(raw: str) -> ExtractionResult:
 
 def _load_cache(path: Path) -> ExtractionResult:
     data = json.loads(path.read_text(encoding="utf-8"))
-    return ExtractionResult.from_dict(data)
+    result = ExtractionResult.from_dict(data)
+    result.saved = True
+    return result
 
 
 def _write_cache(result: ExtractionResult, path: Path) -> None:

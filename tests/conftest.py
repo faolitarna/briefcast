@@ -22,7 +22,6 @@ def fixed_settings(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(Settings, "model_config", without_env_file)
     monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
     monkeypatch.delenv("LLM_MODEL", raising=False)
-    monkeypatch.delenv("LOG_LEVEL", raising=False)
 
 
 @pytest.fixture

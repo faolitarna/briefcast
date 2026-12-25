@@ -20,11 +20,10 @@ class Settings(BaseSettings):
     # An empty value counts as not set. Briefcast ignores other names in `.env`.
     model_config = SettingsConfigDict(env_file=_REPO_ROOT / ".env", env_ignore_empty=True, extra="ignore")
 
-    # Optional here, so that briefcast can show its usage without a key.
+    # Optional here, so that a missing key gives a briefcast error.
     openrouter_api_key: SecretStr | None = None
     # OpenRouter model ID: https://openrouter.ai/anthropic/claude-haiku-5.5
     llm_model: str = "anthropic/claude-haiku-5.5"
-    log_level: str = "INFO"
 
 
 def require_api_key(settings: Settings) -> SecretStr:
@@ -36,5 +35,5 @@ def require_api_key(settings: Settings) -> SecretStr:
         RequestRejected: The key is not set.
     """
     if settings.openrouter_api_key is None:
-        raise RequestRejected("OPENROUTER_API_KEY is not set")
+        raise RequestRejected("OPENROUTER_API_KEY is not set", solution="Add your OpenRouter key to .env.")
     return settings.openrouter_api_key
