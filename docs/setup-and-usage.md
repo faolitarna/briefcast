@@ -59,14 +59,16 @@ that has the same name and a value has priority over `.env`.
 | Variable | Required | Meaning |
 |---|---|---|
 | `OPENROUTER_API_KEY` | Yes | The key for transcription, summary and speech. Every run needs it, even if all results are already saved. |
-| `LLM_MODEL` | No | The OpenRouter ID of the summary model. The default is `anthropic/claude-sonnet-5.6`. The model must support reasoning and structured outputs. |
+| `LLM_MODEL` | No | The OpenRouter ID of the summary model. The default is `anthropic/claude-haiku-5.5`. The model must support reasoning and structured outputs. |
 | `LOG_LEVEL` | No | `DEBUG`, `INFO` (the default), `WARNING` or `ERROR`. |
 
 ### Output
 
 The summary is an `.m4a` file (AAC-LC, 128 kbit/s, 44.1 kHz) with a loudness of
 about −16 LUFS. It has an overview, one to five chapters and a closing, with a
-pause of 1.5 seconds between the parts and after each chapter title.
+pause of 1.5 seconds between the parts and after each chapter title. The summary
+takes about 10% of the length of the podcast, with a maximum of about five
+minutes.
 
 ## Limits
 

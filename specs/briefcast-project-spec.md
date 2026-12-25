@@ -47,7 +47,7 @@ audio file or YouTube URL + output language
 
 ## Output Contract
 - Maximum 5 chapters
-- Target of at most 10 minutes total audio. The code does not enforce it
+- Target of 10% of the podcast, at most about 5 minutes. The code does not enforce it
 - Chapter titles are spoken aloud as an intro line before each chapter's content
 - 1.5 seconds of silence inserted between chapters
 - Audio format (iPhone-native playback):
@@ -59,10 +59,10 @@ audio file or YouTube URL + output language
 
 ## Constraints & Assumptions
 - Local setup only — no deployment
-- LLM API costs minimised — smaller models preferred where quality allows. Model configurable via LLM_MODEL env var (OpenRouter model ID). Default: anthropic/claude-sonnet-5.6 with medium reasoning effort
+- LLM API costs minimised — smaller models preferred where quality allows. Model configurable via LLM_MODEL env var (OpenRouter model ID). Default: anthropic/claude-haiku-5.5 with high reasoning effort
 - YouTube podcasts assumed to be publicly accessible via yt-dlp
 - Input audio quality assumed sufficient for Whisper transcription
-- Combined chapter scripts from the extractor must not exceed 1,500 words total. The prompt asks for at most 900 words, and the code rejects more than 1,500
+- Combined chapter scripts from the extractor must not exceed 1,500 words total. The prompt sets the limit from the podcast duration, at most 754 words, and the code rejects more than 1,500
 - All intermediate outputs (transcript JSON, chapter scripts, per-chapter MP3s) are cached to `tmp/` in the root of the repository — reused on re-run to avoid redundant API calls during development. `tmp/` is gitignored
 - Retry and halt behaviour defined in Failure Taxonomy below
 
