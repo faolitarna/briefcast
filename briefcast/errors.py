@@ -1,4 +1,5 @@
 _TRY_LATER = "Run the same command again later. Briefcast does not pay again for the saved steps."
+_CHECK_THE_AUDIO_FILE = "Read the ffmpeg message, and make sure that the audio file plays."
 
 
 class BriefcastError(Exception):
@@ -40,13 +41,13 @@ class DownloadFailed(BriefcastError):
 class TrimFailed(BriefcastError):
     """ffmpeg could not trim the audio — non-retryable."""
 
-    solution = "Read the ffmpeg message, and make sure that the audio file plays."
+    solution = _CHECK_THE_AUDIO_FILE
 
 
 class CompressFailed(BriefcastError):
     """ffmpeg could not compress the audio for transcription — non-retryable."""
 
-    solution = "Read the ffmpeg message, and make sure that the audio file plays."
+    solution = _CHECK_THE_AUDIO_FILE
 
 
 class TranscriptionFailed(BriefcastError):
@@ -64,7 +65,7 @@ class TranscriptionTimedOut(BriefcastError):
 class UnsupportedLanguage(BriefcastError):
     """The podcast is not in a language that briefcast supports — non-retryable."""
 
-    solution = "Use a podcast in English, Polish or German."
+    solution = "Use another podcast."
 
 
 class LLMFailed(BriefcastError):

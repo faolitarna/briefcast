@@ -62,7 +62,7 @@ def answer_a_new_run(openrouter: FakeOpenRouter) -> Callable[[], None]:
     return answer
 
 
-@pytest.mark.parametrize("args", [[], ["--help"]])
+@pytest.mark.parametrize("args", [[], ["--help"], ["--lang", "PL"], ["--verbose"]])
 def test_help_explains_the_source_the_options_the_cost_and_the_saved_results(args: list[str]) -> None:
     help_text = _run(*args).output
 
@@ -195,6 +195,16 @@ def test_completed_steps_stay_visible_when_a_later_step_fails(openrouter: FakeOp
 
 
 @pytest.mark.usefixtures("podcast")
+def test_undetected_language_is_shown_as_unknown(openrouter: FakeOpenRouter) -> None:
+    openrouter.answer_transcription("", language="", cost=0.021, duration=1800.0)
+
+    lines = _run("moon-maps.mp3").output.splitlines()
+
+    assert lines[2].startswith("✓ Transcript   unknown, 30 min")
+    assert lines[3] == "✗ Unsupported input language: unknown"
+
+
+@pytest.mark.usefixtures("podcast")
 @pytest.mark.parametrize("options", [[], ["--lang", "PL"]])
 def test_unsupported_language_shows_the_paid_transcript_and_the_reason(
     openrouter: FakeOpenRouter, options: list[str]
@@ -208,7 +218,7 @@ def test_unsupported_language_shows_the_paid_transcript_and_the_reason(
     assert lines[2].startswith("✓ Transcript   Spanish, 30 min    $0.02")
     assert lines[3:] == [
         "✗ Unsupported input language: Spanish",
-        "  Use a podcast in English, Polish or German.",
+        "  Use a podcast in one of these languages: English, Polish, German.",
     ]
 
 
@@ -239,6 +249,7 @@ def test_verbose_shows_models_token_counts_and_timestamps(answer_a_new_run: Call
     assert "openai/whisper-large-v3-turbo" in output
     assert "anthropic/claude-haiku-5.5" in output
     assert "microsoft/mai-voice-2.1-flash" in output
+    assert "2 words" in " ".join(output.split())
     assert "10 prompt + 5 completion tokens" in " ".join(output.split())
     assert re.search(r"\[\d\d:\d\d:\d\d\]", output)
 

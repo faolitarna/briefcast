@@ -1,4 +1,5 @@
 import hashlib
+import logging
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
@@ -16,6 +17,8 @@ from briefcast.tools.local_audio import import_audio
 from briefcast.tools.transcription import transcribe_audio
 from briefcast.tools.tts import synthesise_audio
 from briefcast.tools.youtube import download_audio
+
+logger = logging.getLogger(__name__)
 
 
 class Language(StrEnum):
@@ -70,8 +73,13 @@ def _describe_run(source: str, source_file: Path | None, trim_seconds: int | Non
 def _get_audio(
     source: str, source_file: Path | None, work_dir: Path, trim_seconds: int | None, report: RunReport
 ) -> Path:
+    if source_file and trim_seconds is None:
+        return import_audio(source_file, work_dir)
     if source_file:
-        return import_audio(source_file, work_dir, trim_seconds=trim_seconds)
+        with report.step("Trim") as step:
+            trimmed_path = import_audio(source_file, work_dir, trim_seconds=trim_seconds)
+            step.finish(f"first {trim_seconds} s")
+        return trimmed_path
     with report.step("Download") as step:
         download = download_audio(
             source,
@@ -87,11 +95,16 @@ def _find_language(transcription: TranscriptionResult) -> Language | None:
     return _LANG_BY_TRANSCRIPT_NAME.get(transcription.data["language_code"].upper())
 
 
+def _name_unsupported_language(transcription: TranscriptionResult) -> str:
+    return str(transcription.data["language_code"] or "unknown")
+
+
 def _transcribe(audio_path: Path, report: RunReport) -> TranscriptionResult:
     with report.step("Transcript") as step:
         transcription = transcribe_audio(audio_path)
+        logger.info("Transcript: %d words, from %s", len(transcription.data["text"].split()), audio_path)
         lang = _find_language(transcription)
-        language_name = transcription.data["language_code"] if lang is None else _LANG_NAMES[lang]
+        language_name = _name_unsupported_language(transcription) if lang is None else _LANG_NAMES[lang]
         duration = format_duration(transcription.data["audio_duration_secs"])
         step.finish(
             f"{language_name}, {duration}",
@@ -104,7 +117,10 @@ def _transcribe(audio_path: Path, report: RunReport) -> TranscriptionResult:
 def _require_supported_language(transcription: TranscriptionResult) -> Language:
     lang = _find_language(transcription)
     if lang is None:
-        raise UnsupportedLanguage(f"Unsupported input language: {transcription.data['language_code'] or 'unknown'}")
+        solution = f"Use a podcast in one of these languages: {', '.join(_LANG_NAMES.values())}."
+        raise UnsupportedLanguage(
+            f"Unsupported input language: {_name_unsupported_language(transcription)}", solution=solution
+        )
     return lang
 
 
@@ -186,13 +202,16 @@ A 30-minute podcast costs about $0.06. The same file or address reuses saved res
 app = typer.Typer(add_completion=False, rich_markup_mode=None, pretty_exceptions_enable=False)
 
 
-@app.command(epilog=_HELP_EPILOG, no_args_is_help=True)
+@app.command(epilog=_HELP_EPILOG)
 def make_brief_podcast(
-    source: Annotated[str, typer.Argument(metavar="SOURCE", help="Audio file or YouTube URL", show_default=False)],
+    context: typer.Context,
+    source: Annotated[
+        str | None, typer.Argument(metavar="SOURCE", help="Audio file or YouTube URL", show_default=False)
+    ] = None,
     lang: Annotated[
         Language | None,
         typer.Option(
-            metavar="EN|PL|DE",
+            metavar="|".join(Language),
             help="Language of the summary. Default: the language of the podcast.",
             show_default=False,
         ),
@@ -206,6 +225,9 @@ def make_brief_podcast(
     verbose: Annotated[bool, typer.Option("--verbose", help="Show technical details.")] = False,
 ) -> None:
     """Turn a long podcast into a short audio summary."""
+    if source is None:
+        typer.echo(context.get_help())
+        raise typer.Exit(2)
     setup_logging(verbose=verbose)
     report = RunReport(console)
     try:

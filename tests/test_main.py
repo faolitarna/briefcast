@@ -518,4 +518,4 @@ def test_failed_trim_of_an_audio_file_prints_the_reason_and_exits_1(tmp_path: Pa
     )
 
     assert code == 1
-    assert any("✗ ffmpeg exited 1" in line for line in lines)
+    assert any("✗ Trim         ffmpeg exited 1" in line for line in lines)
