@@ -31,6 +31,7 @@ tmp/                # Saved results and generated audio files (gitignored)
 
 ### Layer boundaries
 - `briefcast/cli.py` — CLI entry point and pipeline orchestration
+- `briefcast/run_report.py` — everything that a run prints, except logs
 - `briefcast/config.py` — all settings and the results folder; no other file reads environment variables
 - `briefcast/tools/` — all external I/O (one file per service)
 - `briefcast/models.py` — dataclasses / structured data

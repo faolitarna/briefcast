@@ -37,9 +37,10 @@ Use only audio that you have the right to download and process. YouTube's
 |---|---|
 | `--lang EN`, `--lang PL` or `--lang DE` | Sets the language of the summary. The default is the language of the podcast. |
 | `--trim SECONDS` | Uses only the start of the podcast. This makes a test cheaper. |
+| `--verbose` | Shows technical details: models, token counts and timestamps. |
 
-The line that starts with `Done:` shows the path of the summary. The line that
-starts with `Cost summary` shows the cost.
+Each step shows its result, cost and time. The last lines show the total cost
+and the path of the summary.
 
 ### Saved results
 
@@ -60,7 +61,6 @@ that has the same name and a value has priority over `.env`.
 |---|---|---|
 | `OPENROUTER_API_KEY` | Yes | The key for transcription, summary and speech. Every run needs it, even if all results are already saved. |
 | `LLM_MODEL` | No | The OpenRouter ID of the summary model. The default is `anthropic/claude-haiku-5.5`. The model must support reasoning and structured outputs. |
-| `LOG_LEVEL` | No | `DEBUG`, `INFO` (the default), `WARNING` or `ERROR`. |
 
 ### Output
 
@@ -84,15 +84,15 @@ minutes.
 | Error | Cause | Solution |
 |---|---|---|
 | `File not found` | The path is wrong, or a web address has no `https://`. | Correct the path or the address. |
-| `Invalid URL` | The address is not a YouTube address. | Use a YouTube address or an audio file. |
-| `Download failed` | YouTube or the network did not answer, or the video ID is wrong. Briefcast has already tried four times. | Check the address and your connection. If other videos also fail, update yt-dlp with `uv lock --upgrade-package yt-dlp`. |
+| `Not a YouTube URL` | The address is not a YouTube address. | Use a YouTube address or an audio file. |
+| `✗ Download` with another message | YouTube or the network did not answer, or the video ID is wrong. Briefcast has already tried four times. | Check the address and your connection. If other videos also fail, update yt-dlp with `uv lock --upgrade-package yt-dlp`. |
 | `ffmpeg is not installed` | Briefcast cannot find ffmpeg. | Install ffmpeg. |
 | `OPENROUTER_API_KEY is not set` | `.env` has no key. | Add the key. |
 | `OpenRouter answered 401` | The key is wrong. | Correct the key. |
 | `OpenRouter answered 402` | Your OpenRouter account has no credits. | Add credits. |
 | `OpenRouter answered` 429, 500 or a higher number | OpenRouter has a temporary problem. Briefcast has already tried four times. | Run the same command again later. |
-| `Transcription timed out` | The podcast can be too long. The limit is roughly 75 minutes, estimated from one test. | Use a shorter podcast, or `--trim`. |
-| `Assembly failed` | ffmpeg could not make the audio file. | Read the ffmpeg message after the error, and update ffmpeg. |
+| `✗ Transcript` with `OpenRouter did not answer`, or `OpenRouter answered` 408, 504 or 524 | The podcast can be too long. The limit is roughly 75 minutes, estimated from one test. | Use a shorter podcast, or `--trim`. |
+| `✗ Audio` | ffmpeg could not make the audio file. | Read the ffmpeg message after the error, and update ffmpeg. |
 | `Unsupported input language` | The podcast is not in English, Polish or German. | Use another podcast. |
 
 ## Development
