@@ -9,15 +9,20 @@ Status: reviewed.
 
 ## Answer
 
-Three models are worth a paid test: DeepSeek V4.1 Flash 1214, Mistral 5 Flash
-and GLM-5.3-Flash. Each one can lower the cost of a summary from about $0.05 to
-about $0.002. A 30-minute podcast then costs about $0.05 instead of $0.10,
-because transcription and speech cost the same as before.
+Use Claude Haiku 5.5 with the revised prompt and the reasoning effort `high`. It
+lowers the cost of a summary from about $0.046 to about $0.005. The summary and
+the speech together then cost about $0.04 for each podcast, instead of about
+$0.065. The section "Length of the summary" gives the basis of this estimate.
 
-The published benchmarks cannot show whether these models keep the useful
-advice of a podcast. Only a test with real transcripts can show that. The test
-must also compare the current prompt with a revised prompt, because the current
-prompt favours short output.
+In four blind comparisons, the owner preferred Haiku 5.5 three times and Mistral
+5 Flash once. The owner never preferred Sonnet 5.6. The main weakness of Haiku
+5.5 is that it leaves out some details. It also makes small language mistakes in
+Polish.
+
+The length of the summary must depend on the length of the podcast. A length of
+10% of the podcast worked in the test. This note also proposes a maximum of five
+minutes, which is not tested. The published benchmarks alone could not give this
+answer, because none of them measures missing advice.
 
 ## What the OpenRouter benchmarks measure
 
@@ -49,7 +54,7 @@ provider's offer of a model.
 | DeepSeek V4.1 Flash 1214 | DeepInfra | 0.098 | 0.294 | 40 | $0.0021 |
 | Mistral 5 Flash | `mistral/zdr` | 0.105 | 0.30 | 37 | $0.0022 |
 | GLM-5.3-Flash | `kt/fp8` | 0.075 | 0.25 | 26 | $0.0017 |
-| Claude Haiku 5.5 (test only) | Catalog price | 0.10 | 0.50 | 34 | $0.0027 |
+| Claude Haiku 5.5 | Catalog price | 0.10 | 0.50 | 34 | $0.0027 |
 
 `zdr` means zero data retention. `kt/fp8` is the provider KT, with the model
 stored at 8-bit precision.
@@ -114,7 +119,7 @@ These results have three gaps:
 
 The prompt is `briefcast/prompts/extract_highlights.txt`. The second column
 states what the prompt says, and the third column states the possible effect. The
-effect on cheaper models is an inference, and no test has confirmed it.
+tests confirmed the combined effect, but not the effect of each change.
 
 | Lines | Current text | Possible effect | Proposed change |
 |---|---|---|---|
@@ -178,14 +183,113 @@ A second round with an English and a German podcast is useful only for a model
 that passes this test. The repository rules require the owner's approval before
 any paid call.
 
+## Test results
+
+The tests ran on 2026-12-24 and 2026-12-25. They used 96 calls and cost $0.82. Two
+calls failed: the provider of GLM-5.3-Flash rejected one podcast twice.
+
+### Prompt and model
+
+The first test used one Polish podcast about olive oil. It differed from the plan
+above in two points. Sonnet 5.6 ran twice for each prompt instead of three times,
+and Claude listed and counted the key points instead of the owner. The table
+shows the average number of key points, out of 12.
+
+| Model | Current prompt | Revised prompt |
+|---|---|---|
+| Claude Sonnet 5.6 | 9.0 | 12.0 |
+| Mistral 5 Flash | 8.7 | 11.0 |
+| Claude Haiku 5.5 | 5.3 | 10.7 |
+| DeepSeek V4.1 Flash 1214 | 8.7 | 10.7 |
+| GLM-5.3-Flash | 10.0 | 10.7 |
+
+The revised prompt improved every model. For Haiku 5.5, it doubled the result. It
+also made the summaries of Sonnet 5.6 longer: about 540 spoken words instead of
+about 235.
+
+Later tests changed the prompt again. The last version has these properties:
+
+- The transcript comes before the instructions.
+- The prompt names what to capture: claims, results, advice, warnings and
+  numbers.
+- Pairs of sentences in English, Polish and German show the correct style.
+- The model checks the transcript once more before it answers.
+- The prompt gives a target length that the test script calculates for each
+  podcast.
+
+The effort `high` helped Haiku 5.5. On two podcasts, it raised the average from
+6.5 to 7.8 of 8 key points, and from 10.2 to 11.7 of 12.
+
+The later tests did not include GLM-5.3-Flash, because of the failed calls and
+unclear Polish text.
+
+### Length of the summary
+
+The target is 10% of the length of the podcast, at 150 spoken words for each
+minute, with a maximum of five minutes. No agreed standard supports the value of
+10%, and this research found no recommendation for podcasts. A guide of Habib
+University for written summaries gives about one third [14]. Search results for
+other university guides give 5% to 25%, but their pages did not open.
+The maximum is a judgement, and no test reached it.
+
+The summaries had between 72% and 99% of the target length. None was longer than
+the target.
+
+Speech costs $0.015 per 1,000 characters. In the blind comparison below, the
+speech of one Haiku 5.5 summary would cost about $0.032 on average. The current
+summaries of Sonnet 5.6 are shorter, and their speech costs about $0.024. These
+values do not include the transcription.
+
+### Blind comparison
+
+Four models summarized three English podcasts once each, with the last prompt.
+The podcasts were about outdoor gear (17 minutes), NASA (30 minutes) and
+headphones (36 minutes). The owner chose the best summary for each podcast
+without the model names. Claude also counted the key points before it revealed
+the names.
+
+| Model | Choices of the owner | Key points | Factual errors | Cost per summary | Time |
+|---|---|---|---|---|---|
+| Claude Haiku 5.5 | Gear, headphones | 84% | 1 | $0.005 | 36 s |
+| Mistral 5 Flash | NASA | 93% | 1 | $0.002 | 27 s |
+| DeepSeek V4.1 Flash 1214 | None | 90% | 2 | $0.003 | 48 s |
+| Claude Sonnet 5.6 | None | 93% | 0 | $0.046 | 17 s |
+
+The average number of output tokens was 7,625 for Haiku 5.5, 3,947 for Mistral 5
+Flash, 7,311 for DeepSeek V4.1 Flash 1214 and 2,352 for Sonnet 5.6.
+
+The fourth blind choice comes from the first test. There, the owner compared
+single chapters and also chose Haiku 5.5.
+
+The owner's choices and the key points do not agree. The gear summary that the
+owner chose has the lowest number of key points. It leaves out the tent, the
+jacket and the shoes.
+
+### Polish check
+
+Haiku 5.5 summarized two Polish podcasts twice each, with the last prompt. It
+covered 93% of the key points. Three of the four summaries had a small language
+mistake, for example "androlologiem" instead of "andrologiem". The voice would
+read this mistake aloud.
+
+### Limits of the tests
+
+- Claude wrote the lists of key points and counted the points. Only the choices
+  come from the owner.
+- The blind comparison has one run for each model and podcast. It does not show
+  how much the results of a model change between runs.
+- The podcasts came from the owner's saved transcripts. Seven podcasts are a
+  small sample.
+
 ## Not verified
 
-- The quality of Polish, German and English summaries from the three candidates.
-- The effect of each prompt change.
+- German summaries. No German transcript was available.
+- The Polish of the other models with the last prompt.
+- The effect of each single prompt change. The tests compared whole prompts.
+- Podcasts longer than 36 minutes, and the maximum of five minutes.
 - The privacy settings of the owner's OpenRouter account. The account can already
   block providers that train on the data.
 - The size and the end date of the Mistral discount.
-- The real number of output tokens and the response time for each candidate.
 - The podcast on which Haiku 5.5 left out advice. The saved results and issue #3
   (Switch summaries to Claude Sonnet 5.6 through the OpenRouter SDK) do not name
   it.
@@ -200,7 +304,8 @@ any paid call.
   from other companies for both steps. Their quality in Polish was not compared.
 - Qwen4 35B, Hy4.1 Flash and Mistral 5 Nano are also cheap. This research found
   no evidence for this task.
-- A revised prompt can also make the summaries of Sonnet 5.6 longer.
+- An extra instruction or a spelling check can possibly remove the language
+  mistakes of Haiku 5.5 in Polish.
 
 ## Sources
 
@@ -235,3 +340,5 @@ any paid call.
 12. OpenRouter reasoning settings:
     https://openrouter.ai/docs/guides/best-practices/reasoning-tokens-providers
 13. DeepSeek thinking mode: https://api-docs.deepseek.com/guides/thinking_mode
+14. Habib University, How to Write a Summary:
+    https://habib.edu.pk/docs/writing-center/How-to-Write-a-Summary.pdf
