@@ -21,8 +21,8 @@ config:
 flowchart TD
     I["<b>Podcast</b><br>Audio · English, Polish or German"] --> T["<b>Transcript</b><br>Text · Whisper large-v3-turbo"]
     T --> S["<b>Summary</b><br>Text · Claude Haiku 5.5"]
-    S --> V["<b>Speech</b><br>Audio · speech by MAI-Voice-2.1-Flash"]
-    V --> O["<b>Brief podcast</b><br>Audio · ffmpeg (combines and normalises chapters)"]
+    S --> V["<b>Speech</b><br>Audio · MAI-Voice-2.1-Flash"]
+    V --> O["<b>Brief podcast</b><br>Audio · ffmpeg"]
 
     classDef default fill:#D4D4D2,stroke:#D4D4D2,stroke-width:3px,color:#111111
     classDef focus fill:#2B2B2A,stroke:#F2F2F0,stroke-width:3px,color:#FFFFFF
