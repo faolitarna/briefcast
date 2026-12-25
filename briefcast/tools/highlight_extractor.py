@@ -25,6 +25,8 @@ _SPOKEN_WORDS_PER_MINUTE = 150
 _OVERVIEW_AND_CLOSING_WORDS = 65
 # About 30 seconds. Without it, a podcast of less than about four minutes gets a negative number of words.
 _MIN_SCRIPT_WORDS = 75
+# The scripts may pass their target length by 10%.
+_SCRIPT_WORDS_TOLERANCE = 1.1
 
 _STRING = {"type": "string"}
 # The shape that OpenRouter enforces: the same one as <output> in the prompt.
@@ -58,7 +60,7 @@ _RESPONSE_SCHEMA = {
 # ---------------------------------------------------------------------------
 
 
-def _count_script_words(duration_secs: float) -> int:
+def _target_script_words(duration_secs: float) -> int:
     """Return the target length of all chapter scripts together, for a podcast of this duration."""
     summary_minutes = min(duration_secs / 60 * _SUMMARY_SHARE, _MAX_SUMMARY_MINUTES)
     script_words = round(summary_minutes * _SPOKEN_WORDS_PER_MINUTE) - _OVERVIEW_AND_CLOSING_WORDS
@@ -66,7 +68,7 @@ def _count_script_words(duration_secs: float) -> int:
 
 
 def _build_prompt(transcript: str, duration_secs: float, output_language: str) -> str:
-    script_words = _count_script_words(duration_secs)
+    script_words = _target_script_words(duration_secs)
     # str.replace avoids str.format() choking on {…} in the transcript, such as speaker labels.
     # The transcript goes in last, so that nothing in it is replaced.
     return (
@@ -74,7 +76,7 @@ def _build_prompt(transcript: str, duration_secs: float, output_language: str) -
         .replace("{output_language}", output_language)
         .replace("{chapter_words}", str(round(script_words / _MAX_CHAPTERS / 10) * 10))
         .replace("{script_words}", str(script_words))
-        .replace("{max_words}", str(round(script_words * 1.1)))
+        .replace("{max_words}", str(round(script_words * _SCRIPT_WORDS_TOLERANCE)))
         .replace("{transcript}", transcript)
     )
 

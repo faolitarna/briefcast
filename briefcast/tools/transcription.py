@@ -49,9 +49,6 @@ def _request_transcription(audio_base64: str) -> TranscriptionResult:
             provider=STTRequestProvider(only=[_PROVIDER]),
         )
 
-    if response.duration is None:
-        raise TranscriptionFailed("OpenRouter returned no duration of the audio")
-
     # Transcripts from ElevenLabs Scribe use the same keys, so old cache files stay readable.
     data = {
         "text": response.text,
@@ -66,7 +63,7 @@ def _request_transcription(audio_base64: str) -> TranscriptionResult:
 
     logger.info(
         "Transcription: %.0f s of audio, language %s, $%.4f (%s)",
-        response.duration,
+        response.duration or 0,
         response.language,
         cost,
         _MODEL,
@@ -86,7 +83,7 @@ def transcribe_audio(audio_path: Path) -> TranscriptionResult:
 
     Raises:
         CompressFailed: ffmpeg could not prepare the audio.
-        TranscriptionFailed: All attempts failed.
+        TranscriptionFailed: All attempts failed, or the answer has no duration.
         TranscriptionTimedOut: The request took too long. It is not repeated.
         RequestRejected: OpenRouter refused the request, for example a wrong key or no credits.
     """
@@ -102,5 +99,8 @@ def transcribe_audio(audio_path: Path) -> TranscriptionResult:
             "transcribe retrying in %ds (attempt %d): %s", wait, attempt, exc
         ),
     )
+    # The summary length needs the duration. This check is after the retries, because each attempt costs money.
+    if result.data["audio_duration_secs"] is None:
+        raise TranscriptionFailed("OpenRouter returned no duration of the audio")
     cache_path.write_text(json.dumps(result.data, ensure_ascii=False))
     return result
