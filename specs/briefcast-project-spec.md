@@ -76,12 +76,14 @@ The LLM must ground all highlights in actual transcript content. The extraction 
 
 | Error | Retryable | Example |
 |-------|-----------|---------|
+| `SourceNotFound` | No | The audio file does not exist |
 | `InvalidURL` | No | Malformed or non-YouTube URL |
 | `DownloadFailed` | Yes | yt-dlp network timeout |
 | `TrimFailed` | No | ffmpeg cannot trim the audio |
 | `CompressFailed` | No | ffmpeg cannot read the audio |
 | `TranscriptionFailed` | Yes | OpenRouter 500 / rate limit during transcription |
 | `TranscriptionTimedOut` | No | Podcast too long for one request; each attempt might be billed |
+| `UnsupportedLanguage` | No | The podcast is in Spanish |
 | `LLMFailed` | Yes | LLM API 500 / rate limit, or an answer that fails the checks |
 | `NoHighlightsFound` | No | The podcast has no clear main idea. The run ends without an error code |
 | `RequestRejected` | No | OpenRouter 401 (wrong key) or 402 (no credits) |

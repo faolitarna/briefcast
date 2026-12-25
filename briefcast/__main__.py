@@ -1,4 +1,4 @@
-from briefcast.cli import main
+from briefcast.cli import app
 
 if __name__ == "__main__":
-    main()
+    app()

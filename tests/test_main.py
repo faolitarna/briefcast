@@ -1,18 +1,17 @@
-"""Tests for briefcast CLI — pipeline wiring.
+"""Tests for how the command wires the pipeline steps and shows their errors.
 
-Strategy: run briefcast via runpy.run_module so the __main__ guard fires naturally.
-All external calls are patched. Log output captured via _LogCapture handler.
+Each step is replaced by a mock. `test_command_line.py` tests the output of the real pipeline.
 """
 
-import logging
-import runpy
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import override
 from unittest.mock import MagicMock, patch
 
 import pytest
+from typer.testing import CliRunner
 
+from briefcast.cli import app
+from briefcast.config import RESULTS_DIR
 from briefcast.errors import (
     AssembleFailed,
     CompressFailed,
@@ -26,25 +25,7 @@ from briefcast.errors import (
     TrimFailed,
     TTSFailed,
 )
-from briefcast.models import AudioSegment, Chapter, ExtractionResult, SpeechResult, TranscriptionResult
-
-# ---------------------------------------------------------------------------
-# Log capture helper
-# ---------------------------------------------------------------------------
-
-
-class _LogCapture(logging.Handler):
-    """Captures log records from the briefcast logger during _run_main calls."""
-
-    def __init__(self) -> None:
-        super().__init__(logging.DEBUG)
-        self.setFormatter(logging.Formatter("%(message)s"))
-        self.messages: list[str] = []
-
-    @override
-    def emit(self, record: logging.LogRecord) -> None:
-        self.messages.append(self.format(record))
-
+from briefcast.models import AudioSegment, Chapter, DownloadResult, ExtractionResult, SpeechResult, TranscriptionResult
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -77,7 +58,7 @@ def _synthesise_returning_cost(cost: float) -> MagicMock:
 class _StepMocks:
     """Replaces each pipeline step that briefcast.cli imports. A default mock makes its step succeed."""
 
-    download_audio: MagicMock = field(default_factory=lambda: MagicMock(return_value=Path("audio.webm")))
+    download_audio: MagicMock = field(default_factory=lambda: _download_returning_audio())
     import_audio: MagicMock = field(default_factory=MagicMock)
     transcribe_audio: MagicMock = field(default_factory=lambda: _transcribe_returning("en"))
     extract_highlights: MagicMock = field(default_factory=_extract_returning_one_chapter)
@@ -85,53 +66,20 @@ class _StepMocks:
     concat_to_m4a: MagicMock = field(default_factory=lambda: MagicMock(return_value=Path("output.m4a")))
 
 
-def _run_main(argv: list[str], steps: _StepMocks | None = None) -> tuple[list[str], str | int | None]:
-    """Execute main.py under __main__ with all external dependencies patched.
-
-    Returns (log_lines, exit_code) where exit_code is None for a clean exit.
-    log_lines captures all INFO+ messages from the briefcast logger.
-    """
-    if steps is None:
-        steps = _StepMocks()
-
-    log_capture = _LogCapture()
-    briefcast_logger = logging.getLogger("briefcast")
-    briefcast_logger.addHandler(log_capture)
-    briefcast_logger.setLevel(logging.DEBUG)
-
-    exit_code: str | int | None = None
-    try:
-        with (
-            patch("sys.argv", ["briefcast"] + list(argv)),
-            patch.multiple("briefcast.cli", **vars(steps)),
-            patch("pathlib.Path.mkdir"),
-            patch("briefcast.cli.setup_logging"),
-            patch("briefcast.cli.Progress"),
-        ):
-            try:
-                runpy.run_module("briefcast", run_name="__main__")
-            except SystemExit as exc:
-                exit_code = exc.code
-    finally:
-        briefcast_logger.removeHandler(log_capture)
-        briefcast_logger.setLevel(logging.NOTSET)
-
-    return log_capture.messages, exit_code
+def _download_returning_audio() -> MagicMock:
+    return MagicMock(return_value=DownloadResult(Path("audio.webm"), saved=False))
 
 
-# ---------------------------------------------------------------------------
-# Missing URL argument → usage + exit 1
-# ---------------------------------------------------------------------------
+@pytest.fixture(autouse=True)
+def results_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("briefcast.cli.RESULTS_DIR", tmp_path / "tmp")
 
 
-def test_no_args_prints_usage() -> None:
-    lines, _ = _run_main([])
-    assert any("Usage" in line for line in lines)
-
-
-def test_no_args_exits_1() -> None:
-    _, code = _run_main([])
-    assert code == 1
+def _run_main(argv: list[str], steps: _StepMocks | None = None) -> tuple[list[str], int]:
+    """Run the command with each step replaced. Return the printed lines and the exit code."""
+    with patch.multiple("briefcast.cli", **vars(steps or _StepMocks())):
+        result = CliRunner().invoke(app, argv)
+    return result.output.splitlines(), result.exit_code
 
 
 # ---------------------------------------------------------------------------
@@ -160,7 +108,7 @@ def test_no_highlights_found_prints_reason() -> None:
         ["https://youtu.be/abc"],
         _StepMocks(extract_highlights=MagicMock(side_effect=NoHighlightsFound("transcript too generic"))),
     )
-    assert any("No highlights found: transcript too generic" in line for line in lines)
+    assert any("– Summary      transcript too generic" in line for line in lines)
 
 
 def test_no_highlights_found_exits_0() -> None:
@@ -181,7 +129,7 @@ def test_llm_failed_prints_reason() -> None:
         ["https://youtu.be/abc"],
         _StepMocks(extract_highlights=MagicMock(side_effect=LLMFailed("upstream 503"))),
     )
-    assert any("Extraction failed: upstream 503" in line for line in lines)
+    assert any("✗ Summary      upstream 503" in line for line in lines)
 
 
 def test_llm_failed_exits_1() -> None:
@@ -202,7 +150,7 @@ def test_tts_failed_prints_reason() -> None:
         ["https://youtu.be/abc"],
         _StepMocks(synthesise_audio=MagicMock(side_effect=TTSFailed("OpenRouter answered 503"))),
     )
-    assert any("TTS failed: OpenRouter answered 503" in line for line in lines)
+    assert any("✗ Speech       OpenRouter answered 503" in line for line in lines)
 
 
 def test_tts_failed_exits_1() -> None:
@@ -223,7 +171,7 @@ def test_assemble_failed_prints_reason() -> None:
         ["https://youtu.be/abc"],
         _StepMocks(concat_to_m4a=MagicMock(side_effect=AssembleFailed("ffmpeg exited 1: bad codec"))),
     )
-    assert any("Assembly failed: ffmpeg exited 1: bad codec" in line for line in lines)
+    assert any("✗ Audio        ffmpeg exited 1: bad codec" in line for line in lines)
 
 
 def test_assemble_failed_exits_1() -> None:
@@ -235,22 +183,13 @@ def test_assemble_failed_exits_1() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Successful run → logs output path + exits 0
+# Successful run → exits 0
 # ---------------------------------------------------------------------------
-
-
-def test_successful_run_prints_done_with_output_path() -> None:
-    output = Path("output.m4a")
-    lines, _ = _run_main(
-        ["https://youtu.be/abc"],
-        _StepMocks(concat_to_m4a=MagicMock(return_value=output)),
-    )
-    assert any(str(output) in line for line in lines)
 
 
 def test_successful_run_exits_0() -> None:
     _, code = _run_main(["https://youtu.be/abc"])
-    assert code is None or code == 0
+    assert code == 0
 
 
 # ---------------------------------------------------------------------------
@@ -347,11 +286,6 @@ def test_each_language_form_sets_the_output_language(transcript_language: str, o
     assert call_kwargs.get("output_language") == output_language
 
 
-def test_word_count_comes_from_the_transcript_text() -> None:
-    lines, _ = _run_main(["https://youtu.be/abc"])
-    assert any("words: 3" in line for line in lines)
-
-
 def test_unsupported_input_language_exits_1() -> None:
     """Transcript with unsupported language_code halts pipeline with exit 1."""
     _, code = _run_main(
@@ -359,15 +293,6 @@ def test_unsupported_input_language_exits_1() -> None:
         _StepMocks(transcribe_audio=_transcribe_returning("es")),
     )
     assert code == 1
-
-
-def test_unsupported_input_language_prints_error() -> None:
-    """Unsupported input language logs a message containing the detected code."""
-    lines, _ = _run_main(
-        ["https://youtu.be/abc"],
-        _StepMocks(transcribe_audio=_transcribe_returning("es")),
-    )
-    assert any("ES" in line or "not supported" in line.lower() for line in lines)
 
 
 def test_unsupported_input_language_does_not_call_extract() -> None:
@@ -408,7 +333,7 @@ def test_invalid_url_prints_error_and_exits_1() -> None:
         _StepMocks(download_audio=MagicMock(side_effect=InvalidURL("Not a YouTube URL: https://vimeo.com/123"))),
     )
     assert code == 1
-    assert any("Invalid URL" in line for line in lines)
+    assert any("✗ Download     Not a YouTube URL" in line for line in lines)
 
 
 def test_download_failed_prints_error_and_exits_1() -> None:
@@ -417,7 +342,7 @@ def test_download_failed_prints_error_and_exits_1() -> None:
         _StepMocks(download_audio=MagicMock(side_effect=DownloadFailed("network timeout"))),
     )
     assert code == 1
-    assert any("Download failed" in line for line in lines)
+    assert any("✗ Download     network timeout" in line for line in lines)
 
 
 @pytest.mark.parametrize("error_cls", [CompressFailed, TranscriptionFailed, RequestRejected])
@@ -427,7 +352,7 @@ def test_transcription_error_prints_the_reason_and_exits_1(error_cls: type[Excep
         _StepMocks(transcribe_audio=MagicMock(side_effect=error_cls("the reason"))),
     )
     assert code == 1
-    assert "Transcription failed: the reason" in lines
+    assert "✗ Transcript   the reason" in lines
 
 
 def test_transcription_timeout_says_the_podcast_may_be_too_long() -> None:
@@ -436,7 +361,8 @@ def test_transcription_timeout_says_the_podcast_may_be_too_long() -> None:
         _StepMocks(transcribe_audio=MagicMock(side_effect=TranscriptionTimedOut("OpenRouter answered 524: timeout"))),
     )
     assert code == 1
-    assert any("too long" in line and "524" in line for line in lines)
+    assert any("524" in line for line in lines)
+    assert any("too long" in line for line in lines)
 
 
 # ---------------------------------------------------------------------------
@@ -446,7 +372,7 @@ def test_transcription_timeout_says_the_podcast_may_be_too_long() -> None:
 
 def test_trim_flag_passes_trim_seconds_to_download() -> None:
     """--trim 120 → download_audio() receives trim_seconds=120."""
-    mock_download = MagicMock(return_value=Path("audio.webm"))
+    mock_download = _download_returning_audio()
     _run_main(
         ["https://youtu.be/abc", "--trim", "120"],
         _StepMocks(download_audio=mock_download),
@@ -457,7 +383,7 @@ def test_trim_flag_passes_trim_seconds_to_download() -> None:
 
 def test_no_trim_flag_passes_none_to_download() -> None:
     """Without --trim, download_audio() receives trim_seconds=None."""
-    mock_download = MagicMock(return_value=Path("audio.webm"))
+    mock_download = _download_returning_audio()
     _run_main(
         ["https://youtu.be/abc"],
         _StepMocks(download_audio=mock_download),
@@ -466,10 +392,9 @@ def test_no_trim_flag_passes_none_to_download() -> None:
     assert call_kwargs.get("trim_seconds") is None
 
 
-def test_trim_zero_logs_trimming_message() -> None:
-    """--trim 0 should still log the trimming message (0 is not None)."""
-    lines, _ = _run_main(["https://youtu.be/abc", "--trim", "0"])
-    assert any("Trimming" in line for line in lines)
+def test_trim_shows_in_the_first_line() -> None:
+    lines, _ = _run_main(["https://youtu.be/abc", "--trim", "90", "--lang", "PL"])
+    assert lines[0] == "https://youtu.be/abc, first 90 s → Polish"
 
 
 # ---------------------------------------------------------------------------
@@ -515,14 +440,7 @@ def test_refused_speech_request_logs_the_reason_and_exits_1() -> None:
     )
 
     assert code == 1
-    assert "TTS failed: OpenRouter answered 402: no credits" in lines
-
-
-@pytest.mark.parametrize(("cost", "shown"), [(0.0273, "TTS: ~$0.0273 | total: ~$0.0273"), (0.0, "TTS: $0 (cached)")])
-def test_cost_summary_shows_the_cost_of_the_new_speech(cost: float, shown: str) -> None:
-    lines, _ = _run_main(["https://youtu.be/abc"], _StepMocks(synthesise_audio=_synthesise_returning_cost(cost)))
-
-    assert any(shown in line for line in lines)
+    assert "✗ Speech       OpenRouter answered 402: no credits" in lines
 
 
 # ---------------------------------------------------------------------------
@@ -541,7 +459,7 @@ def test_audio_file_is_used_without_a_download(tmp_path: Path) -> None:
 
     _, code = _run_main([str(source), "--trim", "90"], steps)
 
-    assert code is None
+    assert code == 0
     steps.download_audio.assert_not_called()
     assert steps.import_audio.call_args.args[0] == source
     assert steps.import_audio.call_args.kwargs["trim_seconds"] == 90
@@ -561,17 +479,26 @@ def test_changed_audio_file_gets_a_new_work_folder(tmp_path: Path) -> None:
     assert first_folder != second_folder
 
 
-def test_results_go_to_the_repository_from_any_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_results_go_to_the_same_folder_from_any_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Otherwise a run from another folder does not find the saved results, and pays again."""
-    source = tmp_path / "podcast.mp3"
-    source.write_bytes(b"audio")
+    (tmp_path / "other").mkdir()
+    (tmp_path / "other" / "podcast.mp3").write_bytes(b"audio")
+    monkeypatch.chdir(tmp_path / "other")
     steps = _StepMocks(import_audio=_import_returning_a_copy())
-    monkeypatch.chdir(tmp_path)
 
     _run_main(["podcast.mp3"], steps)
 
-    repo_root = Path(__file__).resolve().parent.parent
-    assert steps.import_audio.call_args.args[1].parent == repo_root / "tmp"
+    assert steps.import_audio.call_args.args[1].parent == tmp_path / "tmp"
+    assert RESULTS_DIR == Path(__file__).resolve().parent.parent / "tmp"
+
+
+@pytest.mark.parametrize(("saved", "shown"), [(True, "saved"), (False, "")])
+def test_download_shows_its_own_line(saved: bool, shown: str) -> None:
+    download = MagicMock(return_value=DownloadResult(Path("audio.webm"), saved=saved))
+
+    lines, _ = _run_main(["https://youtu.be/abc"], _StepMocks(download_audio=download))
+
+    assert lines[2].split() == ["✓", "Download", "from", "YouTube", *shown.split(), "0", "s"]
 
 
 def test_missing_audio_file_prints_the_path_and_exits_1() -> None:
@@ -591,4 +518,4 @@ def test_failed_trim_of_an_audio_file_prints_the_reason_and_exits_1(tmp_path: Pa
     )
 
     assert code == 1
-    assert any("Trim failed: ffmpeg exited 1" in line for line in lines)
+    assert any("✗ Trim         ffmpeg exited 1" in line for line in lines)

@@ -89,7 +89,7 @@ def transcribe_audio(audio_path: Path) -> TranscriptionResult:
     """
     cache_path = audio_path.with_suffix(".transcript.json")
     if cache_path.exists():
-        return TranscriptionResult(data=json.loads(cache_path.read_text()), cost=0.0)
+        return TranscriptionResult(data=json.loads(cache_path.read_text()), cost=0.0, saved=True)
 
     audio_base64 = _compress_to_base64(audio_path)
     result = retry_call(

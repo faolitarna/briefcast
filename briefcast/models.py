@@ -13,10 +13,22 @@ class LLMResult:
 
 @dataclass
 class TranscriptionResult:
-    """Result of transcription: transcript data and the cost that OpenRouter reports."""
+    """Result of transcription: transcript data and the cost that OpenRouter reports.
+
+    `saved` is true if the data comes from an earlier run, here and in the results of the other steps.
+    """
 
     data: dict[str, Any]
     cost: float
+    saved: bool = False
+
+
+@dataclass
+class DownloadResult:
+    """The audio file of a video."""
+
+    audio_path: Path
+    saved: bool
 
 
 @dataclass
@@ -33,6 +45,7 @@ class SpeechResult:
 
     audio_paths: list[Path]
     cost: float
+    saved: bool = False
 
 
 @dataclass
@@ -75,6 +88,7 @@ class ExtractionResult:
     closing: str
     chapters: list[Chapter]
     llm_cost: float = field(default=0.0, repr=False)
+    saved: bool = field(default=False, repr=False)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ExtractionResult:

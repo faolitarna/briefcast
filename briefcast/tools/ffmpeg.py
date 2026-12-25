@@ -69,7 +69,8 @@ def _run_ffmpeg(args: list[str], error_cls: type[BriefcastError]) -> None:
         # S603: safe, because no shell runs, so a video title in a path cannot act as a command.
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=_FFMPEG_TIMEOUT_SECS)  # noqa: S603
     except FileNotFoundError as e:
-        raise error_cls("ffmpeg is not installed, or its folder is not in PATH") from e
+        message = "ffmpeg is not installed, or its folder is not in PATH"
+        raise error_cls(message, solution="Install ffmpeg: https://ffmpeg.org/download.html") from e
     except subprocess.TimeoutExpired as e:
         raise error_cls(f"ffmpeg timed out after {_FFMPEG_TIMEOUT_SECS}s") from e
     if result.returncode != 0:

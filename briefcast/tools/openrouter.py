@@ -23,6 +23,12 @@ _TIMEOUT_STATUSES = frozenset({408, 504, 524})
 # Besides 408, the only client error that can succeed on a second try.
 _RATE_LIMIT_STATUS = 429
 
+# What the user can do about a refused request. Other statuses use the default of RequestRejected.
+_SOLUTIONS = {
+    401: "Correct OPENROUTER_API_KEY in .env, then run the same command again.",
+    402: "Add credits to your OpenRouter account, then run the same command again.",
+}
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -59,7 +65,7 @@ def openrouter_client(
             raise timeout_error(message) from err
         is_client_error = 400 <= err.status_code < 500
         if is_client_error and err.status_code != _RATE_LIMIT_STATUS:
-            raise RequestRejected(message) from err
+            raise RequestRejected(message, solution=_SOLUTIONS.get(err.status_code)) from err
         raise retryable_error(message) from err
     except httpx.TimeoutException as err:
         raise timeout_error(f"OpenRouter did not answer within {timeout_seconds} s") from err

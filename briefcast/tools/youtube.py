@@ -7,6 +7,7 @@ from typing import Any
 import yt_dlp
 
 from briefcast.errors import DownloadFailed, InvalidURL
+from briefcast.models import DownloadResult
 from briefcast.retry import retry_call
 from briefcast.tools.ffmpeg import trim_audio
 
@@ -38,7 +39,8 @@ class _YtdlpLogger:
         logger.warning("%s", msg)
 
     def error(self, msg: str) -> None:
-        logger.error("%s", msg)
+        # yt-dlp also raises the error, and briefcast shows that one.
+        logger.debug("%s", msg)
 
 
 def _format_bytes(n: float) -> str:
@@ -110,8 +112,8 @@ def download_audio(
     work_dir: Path,
     trim_seconds: int | None = None,
     on_progress: Callable[[float, str, str], None] | None = None,
-) -> Path:
-    """Download audio from a YouTube URL, returning path to the audio file.
+) -> DownloadResult:
+    """Download audio from a YouTube URL.
 
     Caches by video title — skips download on re-run. Retries on transient yt-dlp errors.
     on_progress: optional callback(pct: float, speed: str, eta: str) for progress reporting.
@@ -124,6 +126,8 @@ def download_audio(
         "outtmpl": str(work_dir / "%(title)s.%(ext)s"),
         "quiet": True,
         "noprogress": True,
+        # The colour codes would go into the error messages.
+        "color": "no_color",
         "logger": _YtdlpLogger(),
         "progress_hooks": [_make_progress_hook(on_progress)],
     }
@@ -134,14 +138,15 @@ def download_audio(
             raise DownloadFailed(f"Could not retrieve video info for: {url}")
 
         title = info.get("title") or ""
-        cached = _find_cached(work_dir, title)
-        if not cached:
+        audio_path = _find_cached(work_dir, title)
+        saved = audio_path is not None
+        if audio_path is None:
             info = _extract_info(ydl, url, download=True)
             if info is None:
                 raise DownloadFailed(f"Download failed for: {url}")
-            cached = Path(ydl.prepare_filename(info))
+            audio_path = Path(ydl.prepare_filename(info))
 
     if trim_seconds is not None:
-        return trim_audio(cached, trim_seconds)
+        audio_path = trim_audio(audio_path, trim_seconds)
 
-    return cached
+    return DownloadResult(audio_path, saved)
