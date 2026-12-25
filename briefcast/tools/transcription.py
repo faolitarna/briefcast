@@ -49,6 +49,9 @@ def _request_transcription(audio_base64: str) -> TranscriptionResult:
             provider=STTRequestProvider(only=[_PROVIDER]),
         )
 
+    if response.duration is None:
+        raise TranscriptionFailed("OpenRouter returned no duration of the audio")
+
     # Transcripts from ElevenLabs Scribe use the same keys, so old cache files stay readable.
     data = {
         "text": response.text,
@@ -63,7 +66,7 @@ def _request_transcription(audio_base64: str) -> TranscriptionResult:
 
     logger.info(
         "Transcription: %.0f s of audio, language %s, $%.4f (%s)",
-        response.duration or 0,
+        response.duration,
         response.language,
         cost,
         _MODEL,

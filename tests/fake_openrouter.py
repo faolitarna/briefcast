@@ -46,10 +46,12 @@ class FakeOpenRouter:
         }
         self.answers.append((200, body))
 
-    def answer_transcription(self, text: str, language: str = "Polish", cost: float | None = 0.021) -> None:
+    def answer_transcription(
+        self, text: str, language: str = "Polish", cost: float | None = 0.021, duration: float | None = 1860.0
+    ) -> None:
         """Add a `verbose_json` transcription in the shape of the OpenRouter API reference."""
         usage = {"seconds": 1860.0} if cost is None else {"seconds": 1860.0, "cost": cost}
-        body = {"text": text, "task": "transcribe", "language": language, "duration": 1860.0, "usage": usage}
+        body = {"text": text, "task": "transcribe", "language": language, "duration": duration, "usage": usage}
         self.answers.append((200, body))
 
     def answer_speech(self, audio: bytes) -> None:

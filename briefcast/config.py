@@ -22,8 +22,8 @@ class Settings(BaseSettings):
 
     # Optional here, so that briefcast can show its usage without a key.
     openrouter_api_key: SecretStr | None = None
-    # OpenRouter model ID: https://openrouter.ai/anthropic/claude-sonnet-5.6
-    llm_model: str = "anthropic/claude-sonnet-5.6"
+    # OpenRouter model ID: https://openrouter.ai/anthropic/claude-haiku-5.5
+    llm_model: str = "anthropic/claude-haiku-5.5"
     log_level: str = "INFO"
 
 

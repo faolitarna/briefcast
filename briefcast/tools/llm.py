@@ -20,8 +20,8 @@ logger = logging.getLogger(__name__)
 # Constants
 # ---------------------------------------------------------------------------
 
-# "medium" balances extraction quality vs token cost.
-_REASONING_EFFORT: Literal["medium"] = "medium"
+# The summary tests used "high" with the default model: docs/research/cheaper-summary-models.md.
+_REASONING_EFFORT: Literal["high"] = "high"
 # Reasoning over a long transcript can take more than a minute.
 _TIMEOUT_SECONDS = 180
 

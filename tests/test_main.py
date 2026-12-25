@@ -61,7 +61,7 @@ def _make_chapter(
 
 
 def _transcribe_returning(language_code: str) -> MagicMock:
-    transcript = {"text": "some transcript text", "language_code": language_code}
+    transcript = {"text": "some transcript text", "language_code": language_code, "audio_duration_secs": 1860.0}
     return MagicMock(return_value=TranscriptionResult(data=transcript, cost=0.0))
 
 
@@ -304,6 +304,14 @@ def test_lang_pl_cache_path_contains_chapters_pl() -> None:
     _run_main(["https://youtu.be/abc", "--lang", "PL"], _StepMocks(extract_highlights=mock_extract_highlights))
     positional_args, _ = mock_extract_highlights.call_args
     assert "chapters_pl.json" in str(positional_args[1])
+
+
+def test_podcast_duration_reaches_the_summary() -> None:
+    extract = _extract_returning_one_chapter()
+
+    _run_main(["https://youtu.be/abc"], _StepMocks(extract_highlights=extract))
+
+    assert extract.call_args.kwargs["duration_secs"] == 1860.0
 
 
 # ---------------------------------------------------------------------------
