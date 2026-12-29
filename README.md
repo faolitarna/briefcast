@@ -38,10 +38,10 @@ point, in the language of the listener.
 
 | Problem | Decision |
 |---|---|
-| AI summaries can contain claims that nobody made in the podcast. | The model first selects quotes, and they must support everything in the chapter. |
+| AI summaries can contain claims that nobody made in the podcast. | The prompt tells the model to select quotes first and to use only what the podcast says. The code does not check the quotes. |
 | AI summaries tend to turn remarks into advice. | Briefcast asks for a more literal version, without the bold claims typical of AI. |
 | Transcription, summary and speech need three different models. | [OpenRouter](https://openrouter.ai) gives access to all of them with one API key and one integration, so it is easy to change models and experiment. |
-| A hobby project should be cheap to run, but the cheapest models have limits. | I choose models for low cost: a 30-minute podcast costs about $0.06. For the summary, I compared cheaper models in a blind test and chose Claude Haiku 5.5. |
+| A hobby project should be cheap to run, but the cheapest models have limits. | I choose models for low cost: a 30-minute podcast costs about $0.06. For the summary, I [compared cheaper models in a blind test](docs/research/cheaper-summary-models.md) and chose Claude Haiku 5.5. |
 | A run can fail after a step that I already paid for. | Briefcast saves the result of each step. The next run continues from there and does not pay again. |
 
 ## Setup
