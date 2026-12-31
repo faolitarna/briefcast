@@ -17,7 +17,6 @@ Python 3.14+, OpenRouter SDK (transcription + LLM + TTS), yt-dlp, ffmpeg
 
 ```
 briefcast/          # Application package (entry point: cli.py, run via __main__.py)
-code_checks/        # Generic checks behind `./run-code-checks`; keep Briefcast names out
 tests/              # pytest tests — mock all external APIs
 specs/              # Project specifications
 tmp/                # Saved results and generated audio files (gitignored)
