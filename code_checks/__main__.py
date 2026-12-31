@@ -11,8 +11,8 @@ from functools import partial
 from pathlib import Path
 
 from code_checks.commands import Result, run_command
+from code_checks.pytest_check import check_tests
 from code_checks.settings import Settings, SettingsError, read_settings
-from code_checks.tests import check_tests
 
 # The smallest copy that jscpd reports.
 _MIN_COPIED_LINES = "5"
@@ -29,14 +29,16 @@ def _check_rules(name: str, command: list[str], violation_text: str = "") -> Res
     if run.code == 1 and violation_text in run.output:
         result.failed.append(f"{command[0]} found problems.")
     elif run.code != 0:
-        result.incomplete.append(run.problem or f"{command[0]} could not run (exit code {run.code}).")
+        result.incomplete.append(run.explain())
     return result
 
 
-def _check_imports(settings: Settings) -> Result:
-    if not settings.has_import_contracts:
-        return Result("imports", "Does not apply: pyproject.toml has no [tool.importlinter] table.\n")
-    return _check_rules("imports", ["lint-imports", "--no-logo", "--no-cache"], violation_text=" broken.")
+def _check_imports() -> Result:
+    result = _check_rules("imports", ["lint-imports", "--no-logo", "--no-cache"], violation_text=" broken.")
+    # Import Linter looks for contracts in several files, so only its answer tells if the project has any.
+    if result.output.strip() == "Could not read any configuration.":
+        return Result("imports", "Does not apply: this project has no Import Linter contracts.")
+    return result
 
 
 def _report_duplication() -> Result:
@@ -47,7 +49,7 @@ def _report_duplication() -> Result:
     if run.code == 1:
         result.notes.append("jscpd found copied code. Its locations are above.")
     elif run.code != 0:
-        result.notes.append(run.problem or f"jscpd could not run (exit code {run.code}).")
+        result.notes.append(run.explain())
     return result
 
 
@@ -57,7 +59,7 @@ def _run_all_checks(settings: Settings) -> list[Result]:
         partial(_check_rules, "lint", ["ruff", "check", "."]),
         partial(_check_rules, "complexity", ["complexipy", "--failed"], violation_text="FAILED"),
         partial(_check_rules, "types", ["ty", "check"]),
-        partial(_check_imports, settings),
+        _check_imports,
         partial(check_tests, settings),
         _report_duplication,
     ]

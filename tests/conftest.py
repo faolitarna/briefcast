@@ -11,6 +11,7 @@ import httpx
 import pytest
 from pydantic_settings import SettingsConfigDict
 
+import tests.property_settings  # noqa: F401 (sets the Hypothesis limits for every test file)
 from briefcast.config import Settings
 from tests.fake_openrouter import FakeOpenRouter
 

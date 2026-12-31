@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from hypothesis import given, settings
+from hypothesis import given
 from hypothesis import strategies as st
 
 from briefcast.models import Chapter, ExtractionResult, LLMResult
@@ -75,7 +75,16 @@ def test_each_limit_sets_the_number_of_examples() -> None:
     assert len(important_examples) == 100
 
 
-def test_examples_are_repeatable_and_not_saved() -> None:
-    for limit in (settings(), important_algorithm):
-        assert limit.derandomize
-        assert limit.database is None
+def test_each_run_uses_the_same_examples() -> None:
+    examples: list[int] = []
+
+    @given(st.integers())
+    def any_property(number: int) -> None:
+        examples.append(number)
+
+    any_property()
+    first_run = examples.copy()
+    examples.clear()
+    any_property()
+
+    assert examples == first_run

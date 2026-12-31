@@ -7,11 +7,8 @@
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 1
 
-uv run --offline python -m code_checks
-code=$?
-# code_checks returns 0 or 1. Any other code comes from uv or from a crash.
-if [ "$code" -gt 1 ]; then
+if ! uv run --offline python --version >/dev/null; then
   echo "Incomplete: the checks could not start. Run \`uv sync\`, then try again."
   exit 1
 fi
-exit "$code"
+uv run --offline python -m code_checks

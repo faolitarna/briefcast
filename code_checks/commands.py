@@ -24,16 +24,20 @@ class Result:
 class CommandRun:
     """`problem` says why the command did not finish. It is empty if the command returned an exit code."""
 
+    tool: str
     code: int
     output: str
     problem: str = ""
+
+    def explain(self) -> str:
+        return self.problem or f"{self.tool} could not run (exit code {self.code})."
 
 
 def run_command(tool: str, *args: str, env: dict[str, str] | None = None) -> CommandRun:
     """Run a tool from this Python environment, so that uv.lock sets its version."""
     executable = Path(sys.executable).with_name(tool)
     if not executable.exists():
-        return CommandRun(-1, "", f"{tool} is not installed. Add it to the dev dependencies and run `uv sync`.")
+        return CommandRun(tool, -1, "", f"{tool} is not installed. Add it to the dev dependencies and run `uv sync`.")
     try:
         # S603: safe, because no shell runs, and this package sets every command.
         run = subprocess.run(  # noqa: S603
@@ -46,5 +50,5 @@ def run_command(tool: str, *args: str, env: dict[str, str] | None = None) -> Com
             timeout=_TIMEOUT_SECONDS,
         )
     except subprocess.TimeoutExpired:
-        return CommandRun(-1, "", f"{tool} did not finish in {_TIMEOUT_SECONDS} seconds.")
-    return CommandRun(run.returncode, run.stdout)
+        return CommandRun(tool, -1, "", f"{tool} did not finish in {_TIMEOUT_SECONDS} seconds.")
+    return CommandRun(tool, run.returncode, run.stdout)

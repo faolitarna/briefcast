@@ -15,7 +15,6 @@ class Settings:
 
     required_test_groups: dict[str, list[str]] = field(default_factory=dict)
     optional_tests: list[str] = field(default_factory=list)
-    has_import_contracts: bool = False
 
 
 def _read_paths(name: str, value: object) -> list[str]:
@@ -37,15 +36,18 @@ def _read_groups(value: object) -> dict[str, list[str]]:
 def read_settings(pyproject: Path) -> Settings:
     try:
         tools = tomllib.loads(pyproject.read_text(encoding="utf-8")).get("tool", {})
-    except (OSError, tomllib.TOMLDecodeError) as err:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as err:
         raise SettingsError(str(err)) from err
-    table = dict(tools.get("code-checks", {}))
+    # A wrong name must not turn a requirement off without a message.
+    if "code_checks" in tools:
+        raise SettingsError("the table name is [tool.code-checks], not [tool.code_checks]")
+    table = tools.get("code-checks", {})
+    if not isinstance(table, dict):
+        raise SettingsError("[tool.code-checks] must be a table")
     settings = Settings(
         required_test_groups=_read_groups(table.pop("required-test-groups", {})),
         optional_tests=_read_paths("optional-tests", table.pop("optional-tests", [])),
-        has_import_contracts="importlinter" in tools,
     )
-    # A misspelled name must not turn a requirement off without a message.
     if table:
         raise SettingsError(f"unknown settings in [tool.code-checks]: {', '.join(table)}")
     return settings

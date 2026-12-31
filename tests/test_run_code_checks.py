@@ -134,7 +134,7 @@ def test_two_independent_problems_show_in_one_run(project: Project) -> None:
 
     assert code == 1
     assert "Failed: lint\n" in output
-    assert "Failed: tests\n" in output
+    assert "Failed: tests\n  - tests/test_a.py::test_fails\n" in output
     assert "Incomplete:" not in output
 
 
@@ -169,11 +169,15 @@ def test_skipped_file_is_incomplete(project: Project) -> None:
 
 
 def test_expected_failure_counts_as_a_test_that_ran(project: Project) -> None:
-    project.write("tests/test_a.py", "import pytest\n\n\n@pytest.mark.xfail\ndef test_a() -> None:\n    assert False\n")
+    project.write(
+        "tests/test_a.py",
+        'import pytest\n\n\n@pytest.mark.xfail(reason="known bug")\ndef test_a() -> None:\n    assert False\n',
+    )
 
     code, output = project.run_checks()
 
     assert code == 0, output
+    assert "Expected failure: tests/test_a.py::test_a (known bug)" in output
 
 
 _IMPORT_CONTRACT = """
@@ -249,3 +253,90 @@ def test_missing_tool_is_incomplete(project: Project, tmp_path_factory: pytest.T
 
     assert code == 1
     assert "Incomplete: types\n  - ty is not installed." in output
+
+
+@pytest.mark.parametrize("stop", ["os._exit(0)", 'pytest.exit("stop", returncode=0)'])
+def test_run_that_stops_early_is_incomplete(project: Project, stop: str) -> None:
+    project.write(
+        "tests/test_a.py",
+        f"import os\n\nimport pytest\n\nprint(os, pytest)\n\n\ndef test_first() -> None:\n    assert True\n\n\n"
+        f"def test_stops() -> None:\n    {stop}\n\n\ndef test_last() -> None:\n    assert False\n",
+    )
+
+    code, output = project.run_checks()
+
+    assert code == 1
+    assert "Incomplete: tests\n" in output
+
+
+def test_test_that_never_ran_is_named(project: Project) -> None:
+    project.write(
+        "tests/test_a.py", 'import pytest\n\n\ndef test_a() -> None:\n    pytest.exit("stop", returncode=0)\n'
+    )
+    project.write("tests/test_b.py", _PASSING_TEST)
+
+    _, output = project.run_checks()
+
+    assert "Required test did not run: tests/test_b.py::test_passes" in output
+
+
+def test_fixture_error_is_incomplete_and_names_the_cause(project: Project) -> None:
+    project.write(
+        "tests/test_a.py",
+        "import pytest\n\n\n@pytest.fixture\ndef service() -> None:\n"
+        '    raise ConnectionError("search service is not running")\n\n\n'
+        "def test_search(service: None) -> None:\n    assert True\n",
+    )
+
+    code, output = project.run_checks()
+
+    assert code == 1
+    assert (
+        "Incomplete: tests\n  - Required test did not start: tests/test_a.py::test_search "
+        "(ConnectionError: search service is not running)"
+    ) in output
+    assert "Failed:" not in output
+
+
+def test_import_contracts_in_their_own_file_apply(project: Project) -> None:
+    project.write("tests/test_a.py", _PASSING_TEST)
+    project.write("sample/models.py", "import sample.tools\n\nprint(sample.tools)\n")
+    project.write("sample/tools.py", "VALUE = 1\n")
+    project.write(
+        ".importlinter",
+        "[importlinter]\nroot_package = sample\n\n[importlinter:contract:1]\nname = Boundary\ntype = forbidden\n"
+        "source_modules = sample.models\nforbidden_modules = sample.tools\n",
+    )
+
+    code, output = project.run_checks()
+
+    assert code == 1
+    assert "Failed: imports\n" in output
+
+
+@pytest.mark.parametrize(
+    "toml", ["[tool]\ncode-checks = 1", '[tool.code_checks.required-test-groups]\nsearch = ["tests/test_search.py"]']
+)
+def test_wrong_settings_table_is_incomplete(project: Project, toml: str) -> None:
+    project.write("tests/test_a.py", _PASSING_TEST)
+    project.configure(toml)
+
+    code, output = project.run_checks()
+
+    assert code == 1
+    assert "Incomplete: settings\n" in output
+
+
+def test_environment_that_uv_cannot_build_is_incomplete(
+    project: Project, tmp_path_factory: pytest.TempPathFactory
+) -> None:
+    project.write(
+        "pyproject.toml", _PYPROJECT.replace('version = "0"', 'version = "0"\ndependencies = ["no-such-tool"]')
+    )
+    project.env["UV_PROJECT_ENVIRONMENT"] = str(tmp_path_factory.mktemp("environment") / "venv")
+    del project.env["UV_NO_SYNC"], project.env["UV_FROZEN"]
+
+    code, output = project.run_checks()
+
+    assert code == 1
+    assert "Incomplete: the checks could not start." in output
