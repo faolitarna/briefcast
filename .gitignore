@@ -36,3 +36,6 @@ tmp/
 .agents/skills/
 
 # uv — uv.lock is committed (app, not library — pins exact versions for reproducibility)
+
+# Hypothesis
+.hypothesis/
