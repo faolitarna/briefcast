@@ -83,19 +83,8 @@ all = "error"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-
-[tool.code-checks]
-# Settings of ./run-code-checks. A path is a folder, a file or a pytest test ID.
-# Every skipped test blocks a commit, unless its path is in optional-tests:
-# optional-tests = ["tests/test_example.py::test_with_a_real_service"]
-
-[tool.code-checks.required-test-groups]
-# At least one test must run in each path.
-pipeline = ["tests/test_main.py", "tests/test_command_line.py"]
-summary = ["tests/test_highlight_extractor.py", "tests/test_llm.py", "tests/test_properties.py"]
-speech = ["tests/test_transcription.py", "tests/test_tts.py"]
-audio = ["tests/test_ffmpeg.py", "tests/test_local_audio.py", "tests/test_youtube.py"]
-code-checks = ["tests/test_run_code_checks.py"]
+# Show the reason of each skipped test. tests/conftest.py makes a skipped test fail the run.
+addopts = "-rs"
 
 [tool.importlinter]
 root_package = "briefcast"

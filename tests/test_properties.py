@@ -1,4 +1,4 @@
-"""Property tests: rules that must hold for many inputs. See tests/property_settings.py for the two limits."""
+"""Property tests: rules that must hold for many inputs. tests/conftest.py sets the default limit."""
 
 import json
 import re
@@ -6,12 +6,11 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from briefcast.models import Chapter, ExtractionResult, LLMResult
 from briefcast.tools.highlight_extractor import extract_highlights
-from tests.property_settings import important_algorithm
 
 _ANSWER = {
     "overview": "Overview.",
@@ -36,7 +35,7 @@ def _requested_script_words(duration_secs: float) -> int:
 _DURATIONS = st.floats(min_value=1, max_value=12 * 60 * 60)
 
 
-@important_algorithm
+@settings(max_examples=100)
 @given(_DURATIONS, _DURATIONS)
 def test_longer_podcast_never_asks_for_a_shorter_summary(first: float, second: float) -> None:
     shorter, longer = sorted((first, second))
@@ -53,38 +52,3 @@ def test_saved_summary_loads_unchanged(summary: ExtractionResult) -> None:
     saved = json.dumps(summary.to_dict(), ensure_ascii=False)
 
     assert ExtractionResult.from_dict(json.loads(saved)) == summary
-
-
-def test_each_limit_sets_the_number_of_examples() -> None:
-    default_examples: list[int] = []
-    important_examples: list[int] = []
-
-    @given(st.integers())
-    def default_property(number: int) -> None:
-        default_examples.append(number)
-
-    @important_algorithm
-    @given(st.integers())
-    def important_property(number: int) -> None:
-        important_examples.append(number)
-
-    default_property()
-    important_property()
-
-    assert len(default_examples) == 20
-    assert len(important_examples) == 100
-
-
-def test_each_run_uses_the_same_examples() -> None:
-    examples: list[int] = []
-
-    @given(st.integers())
-    def any_property(number: int) -> None:
-        examples.append(number)
-
-    any_property()
-    first_run = examples.copy()
-    examples.clear()
-    any_property()
-
-    assert examples == first_run

@@ -1,14 +1,33 @@
 #!/usr/bin/env bash
 # Runs the code checks of a Python repo. The prek pre-commit hook calls it, so
-# git refuses a commit unless every required check passes. The checks are in
-# code_checks/, and their settings are in pyproject.toml. The script works
-# offline. uv audit runs in a separate prek hook before each push, because it
-# needs network access.
+# git refuses a commit while a check fails. It runs all checks before it
+# exits, so an agent sees every failure in one pass. uv audit runs in a
+# separate prek hook before each push, because it needs network access.
 set -u
-cd "$(git rev-parse --show-toplevel)" || exit 1
+cd "$(git rev-parse --show-toplevel)"
+export UV_OFFLINE=1
 
-if ! uv run --offline python --version >/dev/null; then
-  echo "Incomplete: the checks could not start. Run \`uv sync\`, then try again."
+failed=""
+run() {
+  local name=$1
+  shift
+  echo "== $name"
+  "$@" || failed="$failed $name"
+}
+
+run format uv run ruff format --check .
+run lint uv run ruff check .
+run complexity uv run complexipy --failed
+run types uv run ty check
+run imports uv run lint-imports --no-logo --no-cache
+run tests uv run pytest -q
+
+# Copied code is only advice, so it never fails the checks.
+echo "== duplication (advice)"
+uv run jscpd --format python --no-tips .
+
+if [ -n "$failed" ]; then
+  echo "Failed checks:$failed"
   exit 1
 fi
-uv run --offline python -m code_checks
+echo "All checks passed."

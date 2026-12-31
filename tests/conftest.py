@@ -9,11 +9,23 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
+from hypothesis import settings
 from pydantic_settings import SettingsConfigDict
 
-import tests.property_settings  # noqa: F401 (sets the Hypothesis limits for every test file)
 from briefcast.config import Settings
 from tests.fake_openrouter import FakeOpenRouter
+
+# Property tests run the same 20 examples each time. For an important algorithm or a numerical calculation,
+# add @settings(max_examples=100) to the test.
+settings.register_profile("checks", max_examples=20, derandomize=True, database=None)
+settings.load_profile("checks")
+
+
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    """Fail a run that skipped tests, because pytest reports it as a success."""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if reporter and reporter.stats.get("skipped") and session.exitstatus == pytest.ExitCode.OK:
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
 
 
 @pytest.fixture(autouse=True)
