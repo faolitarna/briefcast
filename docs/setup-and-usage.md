@@ -97,6 +97,12 @@ minutes.
 
 ## Development
 
+Install the tools at the versions in `uv.lock`:
+
+```bash
+uv sync --locked
+```
+
 Turn on the git hooks once in each clone:
 
 ```bash
@@ -109,6 +115,17 @@ commit. They run `uv audit` before each push. To run all checks yourself:
 ```bash
 ./run-code-checks
 ```
+
+**Failed** means that a test or a rule found a problem. **Incomplete** means
+that a required test or check did not run. Both block the commit. Copied code is
+only advice.
+
+`[tool.code-checks]` in `pyproject.toml` lists the required test groups and the
+optional tests.
+
+A property test runs 20 examples. For an important algorithm or a numerical
+calculation, add `@important_algorithm` from `tests/property_settings.py` to run
+100.
 
 To run one test file:
 

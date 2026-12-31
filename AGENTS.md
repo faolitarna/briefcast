@@ -17,6 +17,7 @@ Python 3.14+, OpenRouter SDK (transcription + LLM + TTS), yt-dlp, ffmpeg
 
 ```
 briefcast/          # Application package (entry point: cli.py, run via __main__.py)
+code_checks/        # Generic checks behind `./run-code-checks`; keep Briefcast names out
 tests/              # pytest tests — mock all external APIs
 specs/              # Project specifications
 tmp/                # Saved results and generated audio files (gitignored)
@@ -35,6 +36,7 @@ tmp/                # Saved results and generated audio files (gitignored)
 - `briefcast/config.py` — all settings and the results folder; no other file reads environment variables
 - `briefcast/tools/` — all external I/O (one file per service)
 - `briefcast/models.py` — dataclasses / structured data
+- `briefcast/models.py` must not import `briefcast/tools/`. Import Linter checks this.
 - No LLM calls outside `briefcast/tools/llm.py`
 - No transcription calls outside `briefcast/tools/transcription.py`
 - `briefcast/tools/openrouter.py` holds the shared OpenRouter client and its error handling
