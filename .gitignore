@@ -39,3 +39,7 @@ tmp/
 
 # Hypothesis
 .hypothesis/
+
+# Coverage
+.coverage
+coverage.xml

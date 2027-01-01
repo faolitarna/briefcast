@@ -21,7 +21,10 @@ run lint uv run ruff check .
 run complexity uv run complexipy --failed
 run types uv run ty check
 run imports uv run lint-imports --no-logo --no-cache
-run tests uv run pytest -q
+run tests uv run coverage run -m pytest -q
+run coverage-report uv run coverage xml -q
+# diff-cover reads pyproject.toml only when -c names it.
+run changed-lines uv run diff-cover -c pyproject.toml coverage.xml
 # jscpd returns zero when it finds copied code, so its findings are only advice.
 run duplication uv run jscpd --format python --no-tips .
 
