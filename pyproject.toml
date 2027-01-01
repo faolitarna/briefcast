@@ -22,6 +22,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "complexipy>=9.0.0",
+    "coverage>=7.18.1",
+    "diff-cover>=12.1.3",
     "hypothesis>=6.179.0",
     "import-linter>=2.18",
     "jscpd>=5.5.0",
@@ -85,6 +87,19 @@ testpaths = ["tests"]
 pythonpath = ["."]
 # Show the reason of each skipped test. tests/conftest.py makes a skipped test fail the run.
 addopts = "-rs"
+
+[tool.coverage.run]
+# Measure the whole package, so that a file that no test imports also counts.
+source_pkgs = ["briefcast"]
+
+[tool.coverage.report]
+# Also count files in a folder that has no __init__.py.
+include_namespace_packages = true
+
+[tool.diff_cover]
+compare_branch = "origin/main"
+include_untracked = true
+fail_under = 100
 
 [tool.importlinter]
 root_package = "briefcast"

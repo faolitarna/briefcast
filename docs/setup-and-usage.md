@@ -118,6 +118,10 @@ commit. They run `uv audit` before each push. To run all checks yourself:
 
 An empty test run or a skipped test fails the checks. Copied code is only advice.
 
+A changed line in `briefcast/` that no test runs also fails the checks. The check
+compares your work with your local copy of `origin/main`. Run `git fetch` if that
+copy is old.
+
 A property test runs 20 examples. For an important algorithm or a numerical
 calculation, add `@settings(max_examples=100)`.
 
