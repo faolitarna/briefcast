@@ -92,6 +92,10 @@ addopts = "-rs"
 # Measure the whole package, so that a file that no test imports also counts.
 source_pkgs = ["briefcast"]
 
+[tool.coverage.report]
+# Also count files in a folder that has no __init__.py.
+include_namespace_packages = true
+
 [tool.diff_cover]
 compare_branch = "origin/main"
 include_untracked = true
