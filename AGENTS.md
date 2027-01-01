@@ -35,6 +35,7 @@ tmp/                # Saved results and generated audio files (gitignored)
 - `briefcast/config.py` — all settings and the results folder; no other file reads environment variables
 - `briefcast/tools/` — all external I/O (one file per service)
 - `briefcast/models.py` — dataclasses / structured data
+- `briefcast/models.py` must not import `briefcast/tools/`. Import Linter checks this.
 - No LLM calls outside `briefcast/tools/llm.py`
 - No transcription calls outside `briefcast/tools/transcription.py`
 - `briefcast/tools/openrouter.py` holds the shared OpenRouter client and its error handling

@@ -5,6 +5,8 @@
 # separate prek hook before each push, because it needs network access.
 set -u
 cd "$(git rev-parse --show-toplevel)"
+# A commit must work without a network.
+export UV_OFFLINE=1
 
 failed=""
 run() {
@@ -14,18 +16,14 @@ run() {
   "$@" || failed="$failed $name"
 }
 
-# pytest exits with 5 when it finds no tests, as in a new repo.
-tests() {
-  uv run pytest -q
-  local code=$?
-  [ "$code" -eq 0 ] || [ "$code" -eq 5 ]
-}
-
 run format uv run ruff format --check .
 run lint uv run ruff check .
 run complexity uv run complexipy --failed
 run types uv run ty check
-run tests tests
+run imports uv run lint-imports --no-logo --no-cache
+run tests uv run pytest -q
+# jscpd returns zero when it finds copied code, so its findings are only advice.
+run duplication uv run jscpd --format python --no-tips .
 
 if [ -n "$failed" ]; then
   echo "Failed checks:$failed"

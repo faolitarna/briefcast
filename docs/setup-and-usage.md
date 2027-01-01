@@ -97,6 +97,12 @@ minutes.
 
 ## Development
 
+Install the tools at the versions in `uv.lock`:
+
+```bash
+uv sync --locked
+```
+
 Turn on the git hooks once in each clone:
 
 ```bash
@@ -109,6 +115,11 @@ commit. They run `uv audit` before each push. To run all checks yourself:
 ```bash
 ./run-code-checks
 ```
+
+An empty test run or a skipped test fails the checks. Copied code is only advice.
+
+A property test runs 20 examples. For an important algorithm or a numerical
+calculation, add `@settings(max_examples=100)`.
 
 To run one test file:
 

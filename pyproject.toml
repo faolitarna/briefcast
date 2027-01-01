@@ -22,6 +22,9 @@ dependencies = [
 [dependency-groups]
 dev = [
     "complexipy>=9.0.0",
+    "hypothesis>=6.179.0",
+    "import-linter>=2.18",
+    "jscpd>=5.5.0",
     "prek>=0.6.2",
     "pytest>=9.0.2",
     "ruff>=0.17.8",
@@ -80,3 +83,15 @@ all = "error"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+# Show the reason of each skipped test. tests/conftest.py makes a skipped test fail the run.
+addopts = "-rs"
+
+[tool.importlinter]
+root_package = "briefcast"
+
+[[tool.importlinter.contracts]]
+# The tools may import the models.
+name = "The models do not import the tools"
+type = "forbidden"
+source_modules = ["briefcast.models"]
+forbidden_modules = ["briefcast.tools"]

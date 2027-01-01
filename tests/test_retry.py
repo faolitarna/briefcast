@@ -39,7 +39,8 @@ def test_on_retry_callback_called_with_correct_args() -> None:
     error = RuntimeError("err")
     fn = MagicMock(side_effect=[error, "ok"])
     on_retry = MagicMock()
-    retry_call(fn, (RuntimeError,), waits=[10], on_retry=on_retry)
+    with patch("briefcast.retry.time.sleep"):
+        retry_call(fn, (RuntimeError,), waits=[10], on_retry=on_retry)
     on_retry.assert_called_once()
     args = on_retry.call_args[0]
     assert args[0] == 2  # attempt number
