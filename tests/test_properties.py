@@ -38,6 +38,7 @@ _DURATIONS = st.floats(min_value=1, max_value=12 * 60 * 60)
 @settings(max_examples=100)
 @given(_DURATIONS, _DURATIONS)
 def test_longer_podcast_never_asks_for_a_shorter_summary(first: float, second: float) -> None:
+    """The summary is a fixed share of the podcast, up to five minutes, so it can only grow or stay the same."""
     shorter, longer = sorted((first, second))
 
     # 75 and 685 words are the limits for a very short podcast and for a summary of five minutes.
@@ -49,6 +50,7 @@ _CHAPTERS = st.builds(Chapter, title=st.text(), script=st.text(), quotes=st.list
 
 @given(st.builds(ExtractionResult, overview=st.text(), closing=st.text(), chapters=st.lists(_CHAPTERS, max_size=5)))
 def test_saved_summary_loads_unchanged(summary: ExtractionResult) -> None:
+    """A second run reads the saved summary instead of calling the LLM, so it must get the same content."""
     saved = json.dumps(summary.to_dict(), ensure_ascii=False)
 
     assert ExtractionResult.from_dict(json.loads(saved)) == summary

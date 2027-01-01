@@ -5,6 +5,7 @@
 # separate prek hook before each push, because it needs network access.
 set -u
 cd "$(git rev-parse --show-toplevel)"
+# A commit must work without a network.
 export UV_OFFLINE=1
 
 failed=""
@@ -21,10 +22,8 @@ run complexity uv run complexipy --failed
 run types uv run ty check
 run imports uv run lint-imports --no-logo --no-cache
 run tests uv run pytest -q
-
-# Copied code is only advice, so it never fails the checks.
-echo "== duplication (advice)"
-uv run jscpd --format python --no-tips .
+# jscpd returns zero when it finds copied code, so its findings are only advice.
+run duplication uv run jscpd --format python --no-tips .
 
 if [ -n "$failed" ]; then
   echo "Failed checks:$failed"
