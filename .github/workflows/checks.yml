@@ -17,9 +17,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          # uv audit is a preview feature, so a new uv can change it.
-          version: "0.14.0"
       - run: uv sync --locked
       - name: Commit hooks
         run: uv run prek run --all-files
