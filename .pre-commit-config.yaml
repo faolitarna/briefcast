@@ -15,10 +15,12 @@ repos:
         entry: ./run-code-checks
         pass_filenames: false
         always_run: true
+        # Show the jscpd findings also when all checks pass.
+        verbose: true
       - id: audit
         name: dependency audit
         language: system
-        # uv audit is a preview feature in uv 0.13.
+        # uv audit is a preview feature, so it needs this flag.
         entry: uv audit --preview-features audit-command
         pass_filenames: false
         always_run: true
