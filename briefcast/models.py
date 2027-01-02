@@ -104,3 +104,7 @@ class ExtractionResult:
             "closing": self.closing,
             "chapters": [c.to_dict() for c in self.chapters],
         }
+
+
+def untested() -> int:
+    return 1
